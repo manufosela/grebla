@@ -27,6 +27,18 @@ export function notionDatabaseIdOf(org) {
   return raw;
 }
 
+/**
+ * Base de Notion que sincroniza la pasada de cada noche (HU-0020), o null si
+ * esta instancia no está conectada a Notion (la demo se gestiona desde su
+ * admin). Conectada pero sin base válida falla en alto, como la callable.
+ * @param {Record<string, unknown>|undefined} org
+ * @returns {string|null}
+ */
+export function nightlyNotionDatabaseId(org) {
+  if (org?.notionSync !== true) return null;
+  return notionDatabaseIdOf(org);
+}
+
 /** Firestore admite 500 escrituras por lote; se deja margen. */
 const BATCH_SIZE = 400;
 
@@ -90,10 +102,10 @@ async function commitInBatches(db, ops) {
 }
 
 /**
- * @param {{ db: any, auth: any, fetchPages: () => Promise<Array<Record<string, any>>>, fetchNames: () => Promise<Map<string, string>>, apply: boolean, now: Date }} deps
+ * @param {{ db: any, auth: any, fetchPages: () => Promise<Array<Record<string, any>>>, fetchNames: () => Promise<Map<string, string>>, apply: boolean, now: Date, employeeDomain?: string|null, trigger?: 'manual'|'nightly' }} deps
  * @returns {Promise<Record<string, any>>} el informe (también queda en /config/notionSync)
  */
-export async function runNotionSync({ db, auth, fetchPages, fetchNames, apply, now, employeeDomain = null }) {
+export async function runNotionSync({ db, auth, fetchPages, fetchNames, apply, now, employeeDomain = null, trigger = 'manual' }) {
   const [pages, names] = await Promise.all([fetchPages(), fetchNames()]);
   const directory = directoryFromPages(pages, names);
   const [peopleSnap, branchesSnap] = await Promise.all([db.collection('people').get(), db.collection('orgBranches').get()]);
@@ -118,6 +130,7 @@ export async function runNotionSync({ db, auth, fetchPages, fetchNames, apply, n
   }
   const report = {
     at: now.toISOString(),
+    trigger,
     applied,
     errors: plan.errors,
     counts: { updates: plan.updates.length, creates: plan.creates.length, skipped: plan.skipped.length, notInNotion: plan.notInNotion.length },

@@ -8,6 +8,7 @@
  */
 import { onCall, onRequest, HttpsError } from 'firebase-functions/v2/https';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
+import { onSchedule } from 'firebase-functions/v2/scheduler';
 import { logger } from 'firebase-functions/v2';
 import { defineSecret } from 'firebase-functions/params';
 import { fetchPortalMetrics, PortalError, PORTAL_ERRORS } from './portalMetrics.js';
@@ -32,7 +33,7 @@ import { careerReviewersPatches } from './careerReviewers.js';
 import { effectiveDirectory, validTeamEms, teamsWithChangedEm } from './teamEms.js';
 import { projectDirectory } from './orgDirectory.js';
 import { queryAllPages, databaseQueryUrl, fetchRelationNames } from './notionPeople.js';
-import { runNotionSync, notionDatabaseIdOf } from './notionSync.js';
+import { runNotionSync, notionDatabaseIdOf, nightlyNotionDatabaseId } from './notionSync.js';
 import { canSeeRetro, participantRows } from './retroParticipants.js';
 import {
   MOTIVATOR_DECK_IDS, MOTIVATOR_DECK_SIZE, MOT_MIN_RESPONDENTS, motComputeAggregates,
@@ -1827,20 +1828,43 @@ export const notionSync = onCall({ region: 'europe-west1', secrets: [NOTION_TOKE
   } catch (err) {
     throw new HttpsError('failed-precondition', err instanceof Error ? err.message : String(err));
   }
-  const token = NOTION_TOKEN.value();
-  const fetchPages = () => queryAllPages({ token, urls: [databaseQueryUrl(databaseId)] });
-  // Department y Team son relation desde nov-2026: sin acceso a Áreas/Subáreas falla en alto (RMR-TSK-0543).
-  const fetchNames = () => fetchRelationNames({ token });
   try {
-    // Solo emails de la organización en las fichas (RMR-TSK-0773).
-    const report = await runNotionSync({ db, auth: getAuth(), fetchPages, fetchNames, apply: request.data?.apply === true, now: new Date(),
-      employeeDomain: org.employeeDomain ?? null });
-    logger.info(`[notionSync] ${report.applied ? 'aplicado' : 'simulado'}: ${JSON.stringify(report.counts)} · errores ${report.errors.length}`);
-    return report;
+    return await syncFromNotion({ db, org, databaseId, apply: request.data?.apply === true, trigger: 'manual' });
   } catch (err) {
     logger.error('[notionSync] falló', err);
     throw new HttpsError('internal', `No se pudo sincronizar con Notion: ${err instanceof Error ? err.message : String(err)}`);
   }
+});
+
+/** Descarga el directorio de Notion y lo concilia con /people (callable y pasada nocturna). */
+async function syncFromNotion({ db, org, databaseId, apply, trigger }) {
+  const token = NOTION_TOKEN.value();
+  const fetchPages = () => queryAllPages({ token, urls: [databaseQueryUrl(databaseId)] });
+  // Department y Team son relation desde nov-2026: sin acceso a Áreas/Subáreas falla en alto (RMR-TSK-0543).
+  const fetchNames = () => fetchRelationNames({ token });
+  // Solo emails de la organización en las fichas (RMR-TSK-0773).
+  const report = await runNotionSync({ db, auth: getAuth(), fetchPages, fetchNames, apply, now: new Date(),
+    employeeDomain: org.employeeDomain ?? null, trigger });
+  logger.info(`[notionSync] ${trigger} ${report.applied ? 'aplicado' : 'simulado'}: ${JSON.stringify(report.counts)} · errores ${report.errors.length}`);
+  return report;
+}
+
+/**
+ * Pasada de cada noche (HU-0020): Notion es la fuente de la jerarquía y un
+ * cambio allí (un manager nuevo) no debe esperar a que alguien pulse el botón.
+ * Aplica igual que la callable: con errores en el plan no toca ninguna ficha y
+ * el informe queda en /config/notionSync. Una instancia sin Notion no hace nada.
+ */
+export const notionSyncNightly = onSchedule({ schedule: '0 5 * * *', timeZone: 'Europe/Madrid', region: 'europe-west1', secrets: [NOTION_TOKEN], timeoutSeconds: 300 }, async () => {
+  const db = getFirestore();
+  const org = (await db.doc('config/org').get()).data();
+  const databaseId = nightlyNotionDatabaseId(org);
+  if (databaseId === null) {
+    logger.info('[notionSync] nightly: esta instancia no está conectada a Notion, no hay nada que sincronizar');
+    return;
+  }
+  const report = await syncFromNotion({ db, org, databaseId, apply: true, trigger: 'nightly' });
+  if (report.errors.length) logger.error(`[notionSync] nightly sin aplicar por errores en Notion: ${report.errors.join(' · ')}`);
 });
 
 /**

@@ -15,6 +15,14 @@ cuando se arregla algo.
 > posteriori habría dado una historia inventada. Para esas, el historial de git
 > y las PR son la fuente.
 
+## [1.270.0] - 2026-12-01
+
+### Añadido
+
+- El directorio de Notion se sincroniza solo cada noche (05:00, hora de Madrid):
+  un cambio de manager en Notion ya no espera a que alguien lo lance a mano desde
+  el panel.
+
 ## [1.269.1] - 2026-11-08
 
 ### Quitado
