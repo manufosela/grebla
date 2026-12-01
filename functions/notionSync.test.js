@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { directoryFromPages, runNotionSync, notionDatabaseIdOf } from './notionSync.js';
+import { directoryFromPages, runNotionSync, notionDatabaseIdOf, nightlyNotionDatabaseId } from './notionSync.js';
 import { notionPage, relationNames } from './notionPeople.fixtures.js';
 
 /** Página con las propiedades que el módulo vendorizado no lee (Join Date). */
@@ -116,5 +116,27 @@ describe('runNotionSync', () => {
     expect(report.applied).toBe(false);
     expect(report.errors).toEqual(['email repetido en Notion: ana@example.com']);
     expect(db.writes.map((w) => w.path)).toEqual(['config/notionSync']);
+  });
+
+  it('el informe dice quién la lanzó: a mano por defecto, o la pasada de cada noche (HU-0020)', async () => {
+    const run = (trigger) => runNotionSync({ db: setup(), auth: fakeAuth({}), fetchNames, fetchPages: fetchPages([]), apply: false, now, trigger });
+    expect((await run(undefined)).trigger).toBe('manual');
+    expect((await run('nightly')).trigger).toBe('nightly');
+  });
+});
+
+describe('nightlyNotionDatabaseId — la pasada de cada noche solo va donde manda Notion (HU-0020)', () => {
+  it('una instancia sin Notion (la demo) no se sincroniza: null', () => {
+    expect(nightlyNotionDatabaseId({})).toBeNull();
+    expect(nightlyNotionDatabaseId(undefined)).toBeNull();
+    expect(nightlyNotionDatabaseId({ notionSync: false, notionDatabaseId: 'aaaabbbbccccddddeeeeffffaaaabbbb' })).toBeNull();
+  });
+
+  it('con Notion conectado devuelve su base', () => {
+    expect(nightlyNotionDatabaseId({ notionSync: true, notionDatabaseId: 'aaaabbbb-cccc-dddd-eeee-ffffaaaabbbb' })).toBe('aaaabbbbccccddddeeeeffffaaaabbbb');
+  });
+
+  it('conectada pero sin base falla en alto, no se salta la pasada en silencio', () => {
+    expect(() => nightlyNotionDatabaseId({ notionSync: true })).toThrow('notionDatabaseId');
   });
 });
