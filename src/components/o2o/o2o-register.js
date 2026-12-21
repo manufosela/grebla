@@ -23,6 +23,21 @@ import { getPersonLevelProgress } from '../../lib/careerAssessment.js';
 import { subLevelFromProgress } from '../../tools/career/domain/levelProgress.js';
 const todayISO = () => new Date().toISOString().slice(0, 10);
 
+/** Nombre de una expectativa pendiente con sus marcas: imprescindible y/o sin oportunidad. */
+const etiquetaFalta = (m) => {
+  const marcas = [m.core ? ' (imprescindible)' : '', m.noOpportunity ? ' (sin oportunidad por ahora)' : ''];
+  return `${m.name}${marcas.join('')}`;
+};
+
+/** Avisos de la banda de carrera: la subida tiene prioridad; si no, el -3 y/o las sostenidas pendientes. */
+const avisoCarrera = (p) => {
+  if (p.readyToPromote) return ' Cumple el 100 %: toca plantear la subida de nivel.';
+  const avisos = [];
+  if (p.pendingSub === 3) avisos.push(` Para el ${p.levelCode}-3 hace falta mantener el 80 % en otra valoración.`);
+  if (p.sustainedPending?.length > 0) avisos.push(' Las sostenidas tienen que mantenerse en otra valoración cerrada.');
+  return avisos.join('');
+};
+
 export class O2ORegister extends LitElement {
   static properties = {
     persistence: { attribute: false },
@@ -174,11 +189,8 @@ export class O2ORegister extends LitElement {
     const p = this._progress;
     if (!p) return null;
     const faltan = [...p.missing].sort((a, b) => b.weight - a.weight).slice(0, 3);
-    const nombre = (m) => (m.core ? `${m.name} (imprescindible)` : m.name);
-    const pendientes = faltan.length > 0 ? `Falta: ${faltan.map(nombre).join(', ')}.` : '';
-    let aviso = '';
-    if (p.readyToPromote) aviso = ' Cumple el 100 %: toca plantear la subida de nivel.';
-    else if (p.pendingSub === 3) aviso = ` Para el ${p.levelCode}-3 hace falta mantener el 80 % en otra valoración.`;
+    const pendientes = faltan.length > 0 ? `Falta: ${faltan.map(etiquetaFalta).join(', ')}.` : '';
+    const aviso = avisoCarrera(p);
     // La etiqueta, la de toda la app: el cálculo con el ajuste del manager encima.
     const persona = (this.people ?? []).find((x) => x.id === this._personId);
     const label = subLevelFromProgress(persona, p, p.levelCode)?.label ?? p.label;
