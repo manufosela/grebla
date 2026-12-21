@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { ENGINEERING_FRAMEWORK, seedFramework, normalizeFramework, serializeFramework, composeTitle, getLevel, expectationsForLevel, addendumsForDisciplines, aspirationalLevels, careerLadder } from './framework.js';
+import { ENGINEERING_FRAMEWORK, seedFramework, normalizeFramework, serializeFramework, expectationKind, needsOpportunity, composeTitle, getLevel, expectationsForLevel, addendumsForDisciplines, aspirationalLevels, careerLadder } from './framework.js';
 
 describe('career — framework de carrera (helpers puros)', () => {
   it('seedFramework devuelve una copia profunda del framework (fallback)', () => {
@@ -110,8 +110,16 @@ describe('career — framework de carrera (helpers puros)', () => {
         { levelId: 'l1', dimensionId: '', text: 'sin dimensión' }, // sin dimensionId → descartada
       ],
     });
-    // Sin peso escrito, la expectativa vale 1 y no es imprescindible (RMR-PCS-0044).
-    expect(fw.expectations).toEqual([{ levelId: 'l1', dimensionId: 'tech', text: 'Escribe código sólido', weight: 1, core: false }]);
+    // Sin peso/tipo/oportunidad escritos: vale 1, no es core, es logro y no depende de oportunidad.
+    expect(fw.expectations).toEqual([{
+      levelId: 'l1',
+      dimensionId: 'tech',
+      text: 'Escribe código sólido',
+      weight: 1,
+      core: false,
+      kind: 'achievement',
+      needsOpportunity: false,
+    }]);
   });
 
   it('normalizeFramework conserva el peso y el «imprescindible» de cada expectativa', () => {
@@ -126,6 +134,29 @@ describe('career — framework de carrera (helpers puros)', () => {
       ],
     });
     expect(fw.expectations.map((e) => [e.weight, e.core])).toEqual([[3, true], [1, false]]);
+  });
+
+  it('normalizeFramework conserva y normaliza kind y needsOpportunity en cada expectativa', () => {
+    const fw = normalizeFramework({
+      levels: [{ id: 'l2', code: 'L2', title: 'Eng', trackId: 't', order: 2 }],
+      dimensions: [
+        { id: 'tech', name: 'Tech', order: 1, description: '' },
+        { id: 'product', name: 'Product', order: 2, description: '' },
+        { id: 'culture', name: 'Culture', order: 3, description: '' },
+      ],
+      tracks: [{ id: 't', name: 'T', order: 1, description: '' }],
+      disciplines: [],
+      expectations: [
+        { levelId: 'l2', dimensionId: 'tech', text: 'Diseña un servicio', kind: 'sustained', needsOpportunity: true },
+        { levelId: 'l2', dimensionId: 'product', text: 'Discute el alcance', kind: 'achievement', needsOpportunity: false },
+        { levelId: 'l2', dimensionId: 'culture', text: 'Acompaña', kind: 'desconocido', needsOpportunity: 'true' },
+      ],
+    });
+    expect(fw.expectations.map((e) => [e.kind, e.needsOpportunity])).toEqual([
+      ['sustained', true],
+      ['achievement', false],
+      ['achievement', false],
+    ]);
   });
 
   it('normalizeFramework normaliza addendums y descarta los incompletos', () => {
@@ -161,9 +192,59 @@ describe('career — framework de carrera (helpers puros)', () => {
         { disciplineId: 'web', dimensionId: 'reliability', text: '' }, // vacío → fuera
       ],
     });
-    expect(serialized.expectations).toEqual([{ levelId: 'l1', dimensionId: 'tech', text: 'cumple', weight: 1, core: false }]);
+    expect(serialized.expectations).toEqual([{
+      levelId: 'l1',
+      dimensionId: 'tech',
+      text: 'cumple',
+      weight: 1,
+      core: false,
+      kind: 'achievement',
+      needsOpportunity: false,
+    }]);
     expect(serialized.addendums).toEqual([{ disciplineId: 'web', dimensionId: 'tech', text: 'Core Web Vitals' }]);
     expect(JSON.stringify(serialized)).not.toContain('undefined');
+  });
+
+  it('serializeFramework conserva y normaliza kind y needsOpportunity sin undefined', () => {
+    const serialized = serializeFramework({
+      id: 'engineering',
+      name: 'FW',
+      tracks: [], levels: [], disciplines: [], dimensions: [],
+      expectations: [
+        { levelId: 'l2', dimensionId: 'tech', text: 'Lidera arquitectura', kind: 'sustained', needsOpportunity: true },
+        { levelId: 'l2', dimensionId: 'product', text: 'Cierra alcance', kind: 'invalido', needsOpportunity: 1 },
+        { levelId: 'l2', dimensionId: 'culture', text: 'Acompaña' },
+      ],
+      addendums: [],
+    });
+    expect(serialized.expectations.map((e) => [e.kind, e.needsOpportunity])).toEqual([
+      ['sustained', true],
+      ['achievement', false],
+      ['achievement', false],
+    ]);
+    expect(JSON.stringify(serialized)).not.toContain('undefined');
+  });
+
+  it('round-trip normalize→serialize→normalize conserva kind y needsOpportunity', () => {
+    const base = normalizeFramework({
+      tracks: [{ id: 't', name: 'T', order: 1, description: '' }],
+      levels: [{ id: 'l2', code: 'L2', title: 'Senior', trackId: 't', order: 2 }],
+      disciplines: [],
+      dimensions: [
+        { id: 'tech', name: 'Tech', order: 1, description: '' },
+        { id: 'product', name: 'Product', order: 2, description: '' },
+      ],
+      expectations: [
+        { levelId: 'l2', dimensionId: 'tech', text: 'Lidera arquitectura', weight: 3, core: true, kind: 'sustained', needsOpportunity: true },
+        { levelId: 'l2', dimensionId: 'product', text: 'Cierra alcance' },
+      ],
+      addendums: [],
+    });
+    const round = normalizeFramework(serializeFramework(base));
+    expect(round.expectations).toEqual([
+      { levelId: 'l2', dimensionId: 'tech', text: 'Lidera arquitectura', weight: 3, core: true, kind: 'sustained', needsOpportunity: true },
+      { levelId: 'l2', dimensionId: 'product', text: 'Cierra alcance', weight: 1, core: false, kind: 'achievement', needsOpportunity: false },
+    ]);
   });
 
   it('expectations y addendums: round-trip normalize→serialize→normalize es estable', () => {
@@ -418,5 +499,37 @@ describe('vía Management: Head y EM se complementan (RMR-TSK-0784)', () => {
     expect(level('l3em').description).toMatch(/apoyo técnico/);
     expect(level('l4em').description).toMatch(/complementan/);
     expect(level('l5em').description).toMatch(/apoyo a las personas/);
+  });
+});
+
+describe('expectationKind — tipo de expectativa (logro o sostenida) (HU-0022)', () => {
+  it('devuelve "sustained" cuando expectation.kind === "sustained"', () => {
+    expect(expectationKind({ kind: 'sustained' })).toBe('sustained');
+  });
+
+  it('devuelve "achievement" por defecto y para cualquier otro valor', () => {
+    expect(expectationKind({ kind: 'achievement' })).toBe('achievement');
+    expect(expectationKind({})).toBe('achievement');
+    expect(expectationKind(null)).toBe('achievement');
+    expect(expectationKind(undefined)).toBe('achievement');
+    for (const otro of [undefined, null, '', 'SUSTAINED', 'sustained ', 'otro', true, 1]) {
+      expect(expectationKind({ kind: otro })).toBe('achievement');
+    }
+  });
+});
+
+describe('needsOpportunity — dependencia de oportunidad (HU-0022)', () => {
+  it('devuelve true solo cuando expectation.needsOpportunity === true', () => {
+    expect(needsOpportunity({ needsOpportunity: true })).toBe(true);
+  });
+
+  it('devuelve false si falta, es false o tiene cualquier valor distinto de true', () => {
+    expect(needsOpportunity({ needsOpportunity: false })).toBe(false);
+    expect(needsOpportunity({})).toBe(false);
+    expect(needsOpportunity(null)).toBe(false);
+    expect(needsOpportunity(undefined)).toBe(false);
+    for (const otro of ['true', 1, 'yes', {}, null, undefined]) {
+      expect(needsOpportunity({ needsOpportunity: otro })).toBe(false);
+    }
   });
 });

@@ -27,6 +27,9 @@
  * @property {string} text    texto de la expectativa
  * @property {number} weight  peso en el framework
  * @property {boolean} core   imprescindible para subir de nivel
+ * @property {'achievement'|'sustained'} kind  tipo de expectativa
+ * @property {boolean} needsOpportunity  depende de tener oportunidad
+ * @property {boolean} noOpportunity  necesita oportunidad y está marcada sin ella
  *
  * @typedef {Object} LevelCompletion
  * @property {number} earned  suma de pesos cumplidos
@@ -34,8 +37,9 @@
  * @property {number} pct     porcentaje redondeado (solo para mostrar)
  * @property {MissingExpectation[]} missing
  * @property {string[]} coreMissing  ids de dimensión imprescindibles sin cubrir
+ * @property {string[]} noOpportunityMissing  ids sin cubrir marcadas sin oportunidad (no cambian el cálculo)
  */
-import { expectationsForLevel, getLevel, expectationWeight } from '../data/framework.js';
+import { expectationsForLevel, getLevel, expectationWeight, expectationKind, needsOpportunity } from '../data/framework.js';
 import { nextLevelFor, effectiveSubLevel } from './subLevel.js';
 
 /** Cortes de la progresión, en porcentaje de pesos cumplidos. */
@@ -57,13 +61,15 @@ export function isCoreExpectation(expectation) {
  * @param {CareerFramework|null|undefined} framework
  * @param {string|null|undefined} levelId
  * @param {Record<string, boolean>|null|undefined} marks
+ * @param {Record<string, true>|null|undefined} [noOpportunity]  dimensiones marcadas sin oportunidad
  * @returns {LevelCompletion|null}  null si ese nivel no tiene expectativas escritas
  */
-export function levelCompletion(framework, levelId, marks) {
+export function levelCompletion(framework, levelId, marks, noOpportunity = null) {
   const cells = (framework?.expectations ?? []).filter((e) => e.levelId === levelId && String(e.text ?? '').trim() !== '');
   if (cells.length === 0) return null;
   const names = new Map(expectationsForLevel(framework, levelId).map((r) => [r.dimension.id, r.dimension.name]));
   const done = marks ?? {};
+  const noOpp = noOpportunity ?? {};
   let earned = 0;
   let total = 0;
   const missing = [];
@@ -78,6 +84,9 @@ export function levelCompletion(framework, levelId, marks) {
         text: String(cell.text).trim(),
         weight,
         core: isCoreExpectation(cell),
+        kind: expectationKind(cell),
+        needsOpportunity: needsOpportunity(cell),
+        noOpportunity: needsOpportunity(cell) && noOpp[cell.dimensionId] === true,
       });
     }
   }
@@ -87,6 +96,7 @@ export function levelCompletion(framework, levelId, marks) {
     pct: Math.round((earned * 100) / total),
     missing,
     coreMissing: missing.filter((m) => m.core).map((m) => m.id),
+    noOpportunityMissing: missing.filter((m) => m.noOpportunity).map((m) => m.id),
   };
 }
 
@@ -143,14 +153,15 @@ export function levelProgressLabel(code, sub) {
  * nivel siguiente no tiene expectativas escritas): antes eso que un badge
  * inventado.
  * @param {{ person: { levelId?: string }|null, framework: CareerFramework|null,
- *   marks?: Record<string, boolean>|null, history?: ReadonlyArray<{ pct?: number }>|null }} input
+ *   marks?: Record<string, boolean>|null, history?: ReadonlyArray<{ pct?: number }>|null,
+ *   noOpportunity?: Record<string, true>|null }} input
  */
-export function levelProgressFor({ person, framework, marks = null, history = null }) {
+export function levelProgressFor({ person, framework, marks = null, history = null, noOpportunity = null }) {
   const current = getLevel(framework, person?.levelId);
   if (!current) return null;
   const next = nextLevelFor(framework?.levels ?? [], current.id);
   if (!next) return null;
-  const completion = levelCompletion(framework, next.id, marks);
+  const completion = levelCompletion(framework, next.id, marks, noOpportunity);
   if (!completion) return null;
   const { sub, sustained, pendingSub } = subLevelFromCompletion(completion, history);
   return {
@@ -165,6 +176,7 @@ export function levelProgressFor({ person, framework, marks = null, history = nu
     total: completion.total,
     missing: completion.missing,
     coreMissing: completion.coreMissing,
+    noOpportunityMissing: completion.noOpportunityMissing,
     sustained,
     pendingSub,
     // El 100 % propone la subida sin esperar a la segunda valoración: la racha
