@@ -43,11 +43,11 @@ import {
   aspirationalLevels,
 } from '../../tools/career/data/framework.js';
 import { getLevelAssessment, saveLevelAssessment, listLevelAssessments, getPersonSubLevel } from '../../lib/careerAssessment.js';
-import { normalizeLevelAssessment, markDimension, marksOf, closeAssessment, closureHistory, lastClosure } from '../../tools/career/data/levelAssessment.js';
+import { markDimension, setNoOpportunity, marksOf, closeAssessment, closureHistory, lastClosure } from '../../tools/career/data/levelAssessment.js';
 import { levelProgressFor, levelCompletion, closureFor, subLevelCalcText } from '../../tools/career/domain/levelProgress.js';
 import { nextLevelFor } from '../../tools/career/domain/subLevel.js';
 import { atTopOfLadder } from '../../tools/career/domain/ladderTop.js';
-import { expectationWeight } from '../../tools/career/data/framework.js';
+import { expectationWeight, needsOpportunity } from '../../tools/career/data/framework.js';
 import '../career-person/career-person-panel.js';
 import { getPersonLogbook, getMyCareerMap } from '../../lib/engineer.js';
 import '../career/career-map-summary.js';
@@ -386,6 +386,10 @@ export class TeamPersonDetail extends LitElement {
     .career .assess-row .exp p { margin: 0.3rem 0 0; font-size: 0.85rem; color: var(--rm-text, #111827); }
     .career .assess-row .todo { margin: 0.5rem 0 0; font-size: 0.82rem; color: var(--rm-muted, #5b6b7d); font-style: italic; }
     .career .note-fld { margin: 0.5rem 0 0; }
+    .career .no-opp { display: flex; align-items: center; flex-wrap: wrap; gap: 0.4rem; margin: 0.5rem 0 0; font-size: 0.85rem; color: var(--rm-text, #111827); }
+    .career .no-opp label { display: inline-flex; align-items: center; gap: 0.4rem; cursor: pointer; }
+    .career .no-opp input { margin: 0; accent-color: var(--rm-accent, #2a9d8f); }
+    .career .no-opp .note { color: var(--rm-muted, #5b6b7d); }
     .career .saved { color: var(--rm-accent, #2a9d8f); font-size: 0.83rem; font-weight: 600; }
     .career .improve { list-style: none; margin: 0.3rem 0 0; padding: 0; font-size: 0.85rem; }
     .career .improve li { padding: 0.4rem 0; border-top: 1px solid var(--rm-border, #eef0f2); }
@@ -843,6 +847,18 @@ export class TeamPersonDetail extends LitElement {
     this._progressSaved = false;
   }
 
+  /**
+   * Marca (o desmarca) «Sin oportunidad por ahora» en una expectativa. Solo
+   * anota quién y cuándo: no toca las marcas de cumplimiento ni el porcentaje.
+   * @param {string} dimensionId @param {boolean} checked
+   */
+  _setNoOpportunity(dimensionId, checked) {
+    this._progressDraft = setNoOpportunity(this._progressDraft, dimensionId, checked, {
+      by: currentAuthor(), at: new Date().toISOString(),
+    });
+    this._progressSaved = false;
+  }
+
   /** Nota de una expectativa del nivel siguiente (la evidencia que se discute en el O2O). */
   _setProgressNote(dimensionId, note) {
     const previa = this._progressDraft?.byDimension?.[dimensionId];
@@ -869,7 +885,7 @@ export class TeamPersonDetail extends LitElement {
           closureFor(this.framework, next.id, marksOf(this._progressDraft), { by: currentAuthor(), at: new Date().toISOString() }),
         )
         : this._progressDraft;
-      await saveLevelAssessment(this.person.id, next.id, aGuardar, currentAuthor());
+      await saveLevelAssessment(this.person.id, next.id, aGuardar, currentAuthor(), { base: this._nextAssessment });
       this._nextAssessment = aGuardar;
       this._progressDraft = aGuardar;
       this._progressSaved = true;
@@ -1821,6 +1837,7 @@ export class TeamPersonDetail extends LitElement {
     const celda = (this.framework?.expectations ?? []).find((e) => e.levelId === levelId && e.dimensionId === dimId);
     const peso = expectationWeight(celda);
     const quien = marca?.by?.name ? html`<span class="note">Lo valoró ${marca.by.name}</span>` : null;
+    const sinOportunidad = !meets && needsOpportunity(celda) ? this._renderNoOpportunity(dimId) : null;
     return html`
       <li class="assess-row ${meets ? 'ok' : 'bad'}">
         <div class="assess-head">
@@ -1836,8 +1853,23 @@ export class TeamPersonDetail extends LitElement {
         <label class="fld note-fld">Evidencia (opcional)
           <textarea rows="2" .value=${marca?.note ?? ''} @input=${(e) => this._setProgressNote(dimId, e.target.value)}></textarea>
         </label>
+        ${sinOportunidad}
         ${quien}
       </li>`;
+  }
+
+  /** Casilla «Sin oportunidad por ahora» de una expectativa no cumplida que depende de oportunidad. */
+  _renderNoOpportunity(dimId) {
+    const marca = this._progressDraft?.noOpportunity?.[dimId];
+    return html`
+      <div class="no-opp">
+        <label>
+          <input type="checkbox" .checked=${Boolean(marca)}
+            @change=${(e) => this._setNoOpportunity(dimId, e.target.checked)} />
+          Sin oportunidad por ahora
+        </label>
+        ${marca?.by?.name ? html`<span class="note">· lo marcó ${marca.by.name}</span>` : null}
+      </div>`;
   }
 
   /**
