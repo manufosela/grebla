@@ -19,9 +19,16 @@ import { listObjectives, addObjective, closeObjectiveFor, updateObjectiveFor } f
 import { nextLevelFor } from '../../tools/career/domain/subLevel.js';
 import { levelProgressFor, closureFor, subLevelFromProgress } from '../../tools/career/domain/levelProgress.js';
 import { marksFromClaims } from '../../tools/career/domain/claims.js';
-import { closureHistory, lastClosure, closeAssessment } from '../../tools/career/data/levelAssessment.js';
+import { closureHistory, lastClosure, closeAssessment, noOpportunityFlags, setNoOpportunity, normalizeLevelAssessment } from '../../tools/career/data/levelAssessment.js';
 
 const author = (user = getCurrentUser()) => ({ uid: user?.uid ?? '', name: user?.displayName ?? 'Usuario' });
+
+/**
+ * Lo leído de la valoración, o la vacía de ese nivel si aún no hay: de ahí se
+ * parte y contra eso se fusiona. Con `base` null, saveLevelAssessment conserva el
+ * «sin oportunidad» del servidor y la marca se perdería sin avisar.
+ */
+const assessmentBase = (assessment, levelId) => assessment ?? normalizeLevelAssessment(null, levelId);
 
 export class CareerPersonPanel extends LitElement {
   static properties = {
@@ -46,6 +53,9 @@ export class CareerPersonPanel extends LitElement {
     :host { display: block; }
     .head { font-size: 1.05rem; margin: 0 0 0.3rem; color: var(--rm-text, #111827); }
     .note { font-size: 0.86rem; color: var(--rm-muted, #4b5563); margin: 0.2rem 0; max-width: 62ch; }
+    .noopp { list-style: none; padding: 0; margin: 0.6rem 0; font-size: 0.86rem; color: var(--rm-text, #111827); }
+    .noopp li { margin: 0.4rem 0; }
+    .noopp label { margin-left: 0.5rem; }
     .error { color: var(--rm-danger, #b91c1c); font-size: 0.86rem; }
     button { margin-top: 0.8rem; font: inherit; font-size: 0.85rem; font-weight: 600; border-radius: 8px; padding: 0.4rem 0.85rem;
       cursor: pointer; border: 1px solid var(--rm-accent, #2a9d8f); background: var(--rm-accent, #2a9d8f); color: var(--rm-on-accent, #fff); }
@@ -133,6 +143,7 @@ export class CareerPersonPanel extends LitElement {
       person: this.person, framework: this.framework,
       marks: marksFromClaims(this._claims, next.id, this.person?.careerReviewers ?? {}),
       history: closureHistory(this._assessment),
+      noOpportunity: noOpportunityFlags(this._assessment),
     });
     if (!progress) return html`<p class="note">${next.code} todavía no tiene expectativas escritas.</p>`;
     const last = lastClosure(this._assessment);
@@ -161,18 +172,50 @@ export class CareerPersonPanel extends LitElement {
         cuentan las que tiene <strong>aceptadas</strong> en «Expectativas y objetivos». Con el 50 % pasa a .2; con
         el 80 %, a .3 cuando se mantiene en otra valoración cerrada.</p>
       ${notesTpl}
+      ${this._renderNoOpportunity(progress, canClose)}
       ${closeBtn}`;
+  }
+
+  /** Casilla «Sin oportunidad por ahora» de cada expectativa pendiente que depende de oportunidad. */
+  _renderNoOpportunity(progress, canMark) {
+    const rows = progress.missing.filter((m) => m.needsOpportunity);
+    if (!rows.length) return null;
+    const marks = this._assessment?.noOpportunity ?? {};
+    return html`<ul class="noopp">${rows.map((m) => html`
+      <li><strong>${m.name}</strong>: ${m.text}
+        <label><input type="checkbox" .checked=${m.noOpportunity} ?disabled=${!canMark || this._busy}
+          @change=${(e) => this._onNoOpportunityChange(e.target, m.id)}> Sin oportunidad por ahora</label>
+        ${marks[m.id]?.by?.name ? html`<span class="note">Lo marcó ${marks[m.id].by.name}</span>` : null}
+      </li>`)}</ul>`;
+  }
+
+  /**
+   * Guarda la casilla en el acto y la deja como dice la valoración. Lit solo
+   * repinta `.checked` cuando cambia el valor pintado: si no se pudo guardar, no
+   * cambia y la casilla seguiría marcando algo que no está guardado.
+   */
+  async _onNoOpportunityChange(input, dimensionId) {
+    await this._setNoOpportunity(dimensionId, input.checked);
+    input.checked = noOpportunityFlags(this._assessment)[dimensionId] === true;
+  }
+
+  async _setNoOpportunity(dimensionId, on) {
+    const next = this._next;
+    const base = assessmentBase(this._assessment, next.id);
+    const updated = setNoOpportunity(base, dimensionId, on, { by: author(), at: new Date().toISOString() });
+    await this._save(() => saveLevelAssessment(this.person.id, next.id, updated, author(), { base }));
   }
 
   /** Deja constancia del cumplimiento de hoy (lo aceptado); los cierres solo crecen. */
   async _closeAssessment() {
     const next = this._next;
+    const base = assessmentBase(this._assessment, next.id);
     const marks = marksFromClaims(this._claims, next.id, this.person?.careerReviewers ?? {});
     const closed = closeAssessment(
-      this._assessment,
+      base,
       closureFor(this.framework, next.id, marks, { by: author(), at: new Date().toISOString() }),
     );
-    await this._save(() => saveLevelAssessment(this.person.id, next.id, closed, author()));
+    await this._save(() => saveLevelAssessment(this.person.id, next.id, closed, author(), { base }));
   }
 
   _open(dialog, request) {
