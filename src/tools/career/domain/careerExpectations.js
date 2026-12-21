@@ -3,7 +3,7 @@
  * expectativa del nivel siguiente con la marca del ingeniero, su estado y el
  * hueco de revisión que le toca a quien está mirando.
  */
-import { expectationsForLevel, expectationWeight } from '../data/framework.js';
+import { expectationsForLevel, expectationWeight, expectationKind, needsOpportunity } from '../data/framework.js';
 import { claimStatus, slotFor } from './claims.js';
 
 /** Cómo se dice cada estado a la persona. */
@@ -58,6 +58,8 @@ export function expectationRows({ framework, levelId, claims, reviewers, viewerU
         text: row.text,
         weight: expectationWeight(cell),
         core: cell?.core === true,
+        kind: expectationKind(cell),
+        needsOpportunity: needsOpportunity(cell),
         status,
         claim,
         slot: status === 'open' ? null : slotFor(reviewers, viewerUid, claim),
