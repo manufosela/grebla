@@ -34,7 +34,7 @@ import { classifyAccountWithoutPerson } from '../lib/accessRoles.js';
 import { createTeamContainer } from '../tools/team/composition/container.js';
 import { listActivePeople } from '../tools/team/application/usecases/index.js';
 import { getFramework, saveFramework } from '../lib/careerFramework.js';
-import { expectationWeight } from '../tools/career/data/framework.js';
+import { expectationKind, expectationWeight, needsOpportunity } from '../tools/career/data/framework.js';
 
 /** Tope del peso de una expectativa: más allá, el número deja de decir nada. */
 const MAX_EXPECTATION_WEIGHT = 9;
@@ -910,10 +910,23 @@ export class SuperadminPanel extends LitElement {
     return this._framework.expectations.find((e) => e.levelId === levelId && e.dimensionId === dimensionId)?.core === true;
   }
 
+  /** Tipo de la celda: «sustained» o, para cualquier otro valor, «achievement». */
+  _expectationKind(levelId, dimensionId) {
+    return expectationKind(this._framework.expectations.find((e) => e.levelId === levelId && e.dimensionId === dimensionId));
+  }
+
+  /** ¿La celda depende de que exista una oportunidad (mentorizar, liderar)? */
+  _expectationNeedsOpportunity(levelId, dimensionId) {
+    return needsOpportunity(this._framework.expectations.find((e) => e.levelId === levelId && e.dimensionId === dimensionId));
+  }
+
   /**
-   * Cambia el peso o el «imprescindible» de una celda. Solo se aplica a celdas
-   * que existen: sin texto no hay expectativa que ponderar.
-   * @param {string} levelId @param {string} dimensionId @param {{weight?: number, core?: boolean}} patch
+   * Cambia el peso, el «imprescindible», el tipo o la dependencia de oportunidad
+   * de una celda. Solo se aplica a celdas que existen: sin texto no hay
+   * expectativa que ponderar.
+   * @param {string} levelId @param {string} dimensionId
+   * @param {{weight?: number, core?: boolean, kind?: 'achievement'|'sustained',
+   *   needsOpportunity?: boolean}} patch
    */
   _patchExpectation(levelId, dimensionId, patch) {
     const list = this._framework.expectations;
@@ -2180,9 +2193,12 @@ export class SuperadminPanel extends LitElement {
   }
 
   /**
-   * Una celda de la matriz: qué se espera, cuánto pesa y si es imprescindible.
-   * El peso y el «imprescindible» solo salen cuando hay texto: ponderar una
-   * expectativa que no existe no significa nada.
+   * Una celda de la matriz: qué se espera, cuánto pesa, si es imprescindible, su
+   * tipo (logro o sostenida) y si depende de oportunidad. Esos controles solo
+   * salen cuando hay texto: ponderar una expectativa que no existe no significa nada.
+   * El tipo se fija con `.value` del <select>, no con `?selected`: una <option>
+   * elegida a mano deja de obedecer a su atributo `selected` (HTML) y, al cambiar
+   * de nivel, el select enseñaría un tipo que no es el guardado.
    * @param {string} levelId @param {{id: string, name: string}} dim
    */
   _renderFwExpectationRow(levelId, dim) {
@@ -2199,6 +2215,18 @@ export class SuperadminPanel extends LitElement {
               <input type="checkbox" ?disabled=${this.readOnly}
                 .checked=${this._expectationCore(levelId, dim.id)}
                 @change=${(e) => this._patchExpectation(levelId, dim.id, { core: e.target.checked })} /> imprescindible
+            </label>
+            <label>Tipo
+              <select ?disabled=${this.readOnly} .value=${this._expectationKind(levelId, dim.id)}
+                @change=${(e) => this._patchExpectation(levelId, dim.id, { kind: expectationKind({ kind: e.target.value }) })}>
+                <option value="achievement">Logro</option>
+                <option value="sustained">Sostenida</option>
+              </select>
+            </label>
+            <label title="Sin hueco (alguien a quien mentorizar, un equipo que liderar) no se puede cumplir. Sigue contando como no cumplida, pero la persona verá que es por falta de oportunidad">
+              <input type="checkbox" ?disabled=${this.readOnly}
+                .checked=${this._expectationNeedsOpportunity(levelId, dim.id)}
+                @change=${(e) => this._patchExpectation(levelId, dim.id, { needsOpportunity: e.target.checked })} /> depende de oportunidad
             </label>
           </span>`
       : null;
