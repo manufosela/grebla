@@ -5,7 +5,7 @@
  * sobre un `this` mínimo, sin montar el componente Lit (que arrastraría Firebase
  * y un DOM): lo que se verifica es la manipulación del modelo, no el render.
  */
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { SuperadminPanel } from './superadmin-panel.js';
 
 const { _addLevel, _moveLevelInTrack, _patchFramework } = SuperadminPanel.prototype;
@@ -155,5 +155,319 @@ describe('_setExpectationWeight: el peso tecleado se valida, no se apaña', () =
       expect(ctx._fwError).toMatch(/peso/i);
       expect(campo.value).toBe('2'); // el campo vuelve a lo guardado
     }
+  });
+});
+
+// ── Helpers para inspeccionar TemplateResult de Lit sin montar DOM ────────────
+
+const VOID_TAGS = new Set(['input', 'br', 'hr', 'img', 'meta', 'link', 'area', 'base', 'col', 'embed', 'param', 'source', 'track', 'wbr']);
+const TAG_RE = /<!--[\s\S]*?-->|<\/([a-zA-Z0-9-]+)\s*>|<([a-zA-Z0-9-]+)((?:\s+(?:"[^"]*"|'[^']*'|[^"'<>])*?)?)(\/?)\s*>|([^<]+)/gu;
+const ATTR_RE = /([.?@]?[a-zA-Z0-9_-]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/gu;
+const EXACT_SLOT_RE = /^__SLOT_(\d+)__$/u;
+const INLINE_SLOT_RE = /__SLOT_(\d+)__/gu;
+
+/** Aplana un TemplateResult de Lit en marcado + slots de bindings dinámicos. */
+function flattenLit(node, slots = []) {
+  if (node == null || node === false || typeof node === 'symbol') return { markup: '', slots };
+  if (Array.isArray(node)) {
+    let markup = '';
+    for (const item of node) markup += flattenLit(item, slots).markup;
+    return { markup, slots };
+  }
+  if (typeof node === 'object' && Array.isArray(node.strings) && Array.isArray(node.values)) {
+    let markup = '';
+    for (let i = 0; i < node.strings.length; i += 1) {
+      markup += node.strings[i];
+      if (i < node.values.length) {
+        const val = node.values[i];
+        const inOpenTag = markup.lastIndexOf('<') > markup.lastIndexOf('>');
+        const inAttr = inOpenTag && /=\s*["']?$/u.test(markup);
+        if (inAttr) {
+          const idx = slots.length;
+          slots.push(val);
+          markup += `__SLOT_${idx}__`;
+        } else {
+          markup += flattenLit(val, slots).markup;
+        }
+      }
+    }
+    return { markup, slots };
+  }
+  return { markup: String(node), slots };
+}
+
+/** Resuelve placeholders de slots en el valor de un atributo/binding de Lit. */
+function resolveSlotValue(raw, slots) {
+  const exact = EXACT_SLOT_RE.exec(raw);
+  if (exact) return slots[Number(exact[1])];
+  return raw.replaceAll(INLINE_SLOT_RE, (_, i) => String(slots[Number(i)] ?? ''));
+}
+
+/** Parsea los atributos de una etiqueta de apertura en un diccionario plano. */
+function parseAttrs(attrStr, slots) {
+  const attrs = {};
+  if (!attrStr) return attrs;
+  for (const match of attrStr.matchAll(ATTR_RE)) {
+    const [, name, dq, sq, uq] = match;
+    const raw = dq ?? sq ?? uq;
+    attrs[name] = raw === undefined ? true : resolveSlotValue(raw, slots);
+  }
+  return attrs;
+}
+
+/** Construye un árbol ligero de nodos a partir de un TemplateResult de Lit. */
+function parseLit(tpl) {
+  const { markup, slots } = flattenLit(tpl);
+  const root = { tag: '#root', attrs: {}, children: [] };
+  const stack = [root];
+  for (const match of markup.matchAll(TAG_RE)) {
+    const [, closeTag, openTag, attrStr, selfClose, text] = match;
+    if (closeTag) {
+      const target = closeTag.toLowerCase();
+      while (stack.length > 1 && stack.at(-1).tag !== target) stack.pop();
+      if (stack.length > 1) stack.pop();
+    } else if (openTag) {
+      const tag = openTag.toLowerCase();
+      const el = { tag, attrs: parseAttrs(attrStr, slots), children: [] };
+      stack.at(-1).children.push(el);
+      if (!selfClose && !VOID_TAGS.has(tag)) stack.push(el);
+    } else if (text) {
+      stack.at(-1).children.push({ text });
+    }
+  }
+  return root;
+}
+
+/** Devuelve todos los elementos descendientes que cumplen `pred`. */
+function walk(node, pred, out = []) {
+  for (const child of node.children ?? []) {
+    if (child.tag) {
+      if (pred(child)) out.push(child);
+      walk(child, pred, out);
+    }
+  }
+  return out;
+}
+
+/** Texto normalizado de un subárbol. */
+function textContent(node) {
+  if (!node) return '';
+  if (typeof node.text === 'string') return node.text;
+  return (node.children ?? []).map(textContent).join(' ').replaceAll(/\s+/gu, ' ').trim();
+}
+
+/** Texto visible de un <label> excluyendo las <option> de un <select> interno. */
+function directLabelText(node) {
+  if (!node) return '';
+  if (typeof node.text === 'string') return node.text;
+  if (node.tag === 'select') return '';
+  return (node.children ?? []).map(directLabelText).join(' ').replaceAll(/\s+/gu, ' ').trim();
+}
+
+/** Localiza un control por su <label> (envolvente o enlazado por for/id). */
+function findLabeledControl(root, tag, labelPattern, extraPred = () => true) {
+  for (const label of walk(root, (n) => n.tag === 'label')) {
+    const text = directLabelText(label);
+    if (!labelPattern.test(text)) continue;
+    const control = walk(label, (n) => n.tag === tag && extraPred(n))[0];
+    if (control) return { label, control, labelText: text };
+  }
+  for (const label of walk(root, (n) => n.tag === 'label' && typeof n.attrs.for === 'string')) {
+    const text = textContent(label);
+    if (!labelPattern.test(text)) continue;
+    const control = walk(root, (n) => n.tag === tag && n.attrs.id === label.attrs.for && extraPred(n))[0];
+    if (control) return { label, control, labelText: text };
+  }
+  return null;
+}
+
+/** Valor seleccionado de un <select> (soporta .value en <select> y/o ?selected en <option>). */
+function selectValue(selectEl) {
+  if (!selectEl) return undefined;
+  const propVal = selectEl.attrs['.value'] ?? selectEl.attrs.value;
+  const options = walk(selectEl, (n) => n.tag === 'option');
+  const hasSelectedBinding = options.some((o) => '?selected' in o.attrs || '.selected' in o.attrs || 'selected' in o.attrs);
+  const selectedOpt = options.find((o) => Boolean(o.attrs['?selected'] ?? o.attrs['.selected'] ?? o.attrs.selected));
+  if (propVal !== undefined && hasSelectedBinding) {
+    return selectedOpt && String(selectedOpt.attrs.value ?? selectedOpt.attrs['.value'] ?? '') === String(propVal)
+      ? propVal
+      : undefined;
+  }
+  if (propVal !== undefined) return propVal;
+  return selectedOpt ? String(selectedOpt.attrs.value ?? selectedOpt.attrs['.value'] ?? '') : undefined;
+}
+
+/** Opciones { value, label } de un <select>. */
+function selectOptions(selectEl) {
+  if (!selectEl) return [];
+  return walk(selectEl, (n) => n.tag === 'option').map((opt) => ({
+    value: String(opt.attrs.value ?? opt.attrs['.value'] ?? ''),
+    label: textContent(opt),
+  }));
+}
+
+/** Estado disabled efectivo de un control (soporta ?disabled, .disabled y disabled). */
+function isDisabled(el) {
+  if (!el) return undefined;
+  if ('?disabled' in el.attrs) return Boolean(el.attrs['?disabled']);
+  if ('.disabled' in el.attrs) return Boolean(el.attrs['.disabled']);
+  if ('disabled' in el.attrs) return el.attrs.disabled !== false && el.attrs.disabled !== 'false';
+  return false;
+}
+
+/** Estado checked efectivo de un checkbox (soporta .checked, ?checked y checked). */
+function isChecked(el) {
+  if (!el) return undefined;
+  if ('.checked' in el.attrs) return Boolean(el.attrs['.checked']);
+  if ('?checked' in el.attrs) return Boolean(el.attrs['?checked']);
+  if ('checked' in el.attrs) return el.attrs.checked !== false && el.attrs.checked !== 'false';
+  return false;
+}
+
+/** Title explicativo en el <label>, el control o un hijo del <label>. */
+function titleOf(found) {
+  if (!found) return '';
+  const direct = found.label.attrs.title ?? found.control.attrs.title;
+  if (direct != null) return String(direct).trim();
+  const child = walk(found.label, (n) => typeof n.attrs.title === 'string' && n.attrs.title.trim() !== '')[0];
+  return child ? String(child.attrs.title).trim() : '';
+}
+
+/** Crea un `this` que hereda del prototipo de SuperadminPanel sin ejecutar LitElement. */
+function makeRowCtx(expectations, { readOnly = false } = {}) {
+  const ctx = Object.create(SuperadminPanel.prototype);
+  Object.defineProperties(ctx, Object.getOwnPropertyDescriptors({
+    _framework: {
+      ...makeCtx()._framework,
+      dimensions: [
+        { id: 'tech', name: 'Técnica', order: 1, description: '' },
+        { id: 'lead', name: 'Liderazgo', order: 2, description: '' },
+      ],
+      expectations,
+    },
+    readOnly,
+    _fwError: '',
+    _fwNotice: '',
+  }));
+  return ctx;
+}
+
+describe('_renderFwExpectationRow: tipo y depende de oportunidad (HU-0023)', () => {
+  const dimTech = { id: 'tech', name: 'Técnica' };
+  const dimLead = { id: 'lead', name: 'Liderazgo' };
+
+  it('en celdas sin texto no pinta el select Tipo ni el checkbox depende de oportunidad', () => {
+    const ctx = makeRowCtx([{ levelId: 'l2', dimensionId: 'lead', text: '' }]);
+    const missingTree = parseLit(ctx._renderFwExpectationRow('l2', dimTech));
+    const emptyTree = parseLit(ctx._renderFwExpectationRow('l2', dimLead));
+
+    expect(findLabeledControl(missingTree, 'select', /\bTipo\b/i)).toBeNull();
+    expect(findLabeledControl(missingTree, 'input', /depende de oportunidad/i, (n) => n.attrs.type === 'checkbox')).toBeNull();
+    expect(findLabeledControl(emptyTree, 'select', /\bTipo\b/i)).toBeNull();
+    expect(findLabeledControl(emptyTree, 'input', /depende de oportunidad/i, (n) => n.attrs.type === 'checkbox')).toBeNull();
+  });
+
+  it('en una celda con texto pinta el select Tipo junto a Peso e imprescindible con opciones Logro y Sostenida', () => {
+    const ctx = makeRowCtx([{ levelId: 'l2', dimensionId: 'tech', text: 'Diseña un servicio' }]);
+    const tree = parseLit(ctx._renderFwExpectationRow('l2', dimTech));
+
+    const peso = findLabeledControl(tree, 'input', /\bPeso\b/i, (n) => n.attrs.type === 'number');
+    const core = findLabeledControl(tree, 'input', /\bimprescindible\b/i, (n) => n.attrs.type === 'checkbox');
+    const tipo = findLabeledControl(tree, 'select', /\bTipo\b/i);
+
+    expect(peso).not.toBeNull();
+    expect(core).not.toBeNull();
+    expect(tipo).not.toBeNull();
+    expect(selectOptions(tipo?.control)).toEqual([
+      { value: 'achievement', label: 'Logro' },
+      { value: 'sustained', label: 'Sostenida' },
+    ]);
+    expect(selectValue(tipo?.control)).toBe('achievement');
+  });
+
+  it('el select Tipo refleja expectationKind de la celda (sustained, achievement o valor desconocido cae a achievement)', () => {
+    const sustainedCtx = makeRowCtx([{ levelId: 'l2', dimensionId: 'tech', text: 'Mantiene calidad', kind: 'sustained' }]);
+    const achievementCtx = makeRowCtx([{ levelId: 'l2', dimensionId: 'tech', text: 'Lanza el servicio', kind: 'achievement' }]);
+    const unknownCtx = makeRowCtx([{ levelId: 'l2', dimensionId: 'tech', text: 'Expectativa', kind: 'MARKER_KIND_HU23' }]);
+
+    const sustainedTipo = findLabeledControl(parseLit(sustainedCtx._renderFwExpectationRow('l2', dimTech)), 'select', /\bTipo\b/i);
+    const achievementTipo = findLabeledControl(parseLit(achievementCtx._renderFwExpectationRow('l2', dimTech)), 'select', /\bTipo\b/i);
+    const unknownTipo = findLabeledControl(parseLit(unknownCtx._renderFwExpectationRow('l2', dimTech)), 'select', /\bTipo\b/i);
+
+    expect(selectValue(sustainedTipo?.control)).toBe('sustained');
+    expect(selectValue(achievementTipo?.control)).toBe('achievement');
+    expect(selectValue(unknownTipo?.control)).toBe('achievement');
+  });
+
+  it('cambiar el select Tipo llama a _patchExpectation(levelId, dimensionId, { kind }) con achievement o sustained', () => {
+    const ctx = makeRowCtx([{ levelId: 'l2', dimensionId: 'tech', text: 'Diseña un servicio', weight: 2, core: true }]);
+    const patchSpy = vi.spyOn(ctx, '_patchExpectation');
+    const tree = parseLit(ctx._renderFwExpectationRow('l2', dimTech));
+    const tipo = findLabeledControl(tree, 'select', /\bTipo\b/i);
+    const onChange = tipo?.control.attrs['@change'];
+
+    expect(typeof onChange).toBe('function');
+
+    onChange({ target: { value: 'sustained' }, currentTarget: { value: 'sustained' } });
+    expect(patchSpy).toHaveBeenCalledWith('l2', 'tech', { kind: 'sustained' });
+    expect(ctx._framework.expectations[0]).toMatchObject({ text: 'Diseña un servicio', weight: 2, core: true, kind: 'sustained' });
+
+    onChange({ target: { value: 'achievement' }, currentTarget: { value: 'achievement' } });
+    expect(patchSpy).toHaveBeenCalledWith('l2', 'tech', { kind: 'achievement' });
+    expect(ctx._framework.expectations[0]).toMatchObject({ text: 'Diseña un servicio', weight: 2, core: true, kind: 'achievement' });
+  });
+
+  it('pinta el checkbox depende de oportunidad con title explicativo y marcado según needsOpportunity', () => {
+    const unsetCtx = makeRowCtx([{ levelId: 'l2', dimensionId: 'tech', text: 'Mentoriza a un junior' }]);
+    const falseCtx = makeRowCtx([{ levelId: 'l2', dimensionId: 'tech', text: 'Mentoriza a un junior', needsOpportunity: false }]);
+    const trueCtx = makeRowCtx([{ levelId: 'l2', dimensionId: 'tech', text: 'Mentoriza a un junior', needsOpportunity: true }]);
+
+    const oppUnset = findLabeledControl(parseLit(unsetCtx._renderFwExpectationRow('l2', dimTech)), 'input', /depende de oportunidad/i, (n) => n.attrs.type === 'checkbox');
+    const oppFalse = findLabeledControl(parseLit(falseCtx._renderFwExpectationRow('l2', dimTech)), 'input', /depende de oportunidad/i, (n) => n.attrs.type === 'checkbox');
+    const oppTrue = findLabeledControl(parseLit(trueCtx._renderFwExpectationRow('l2', dimTech)), 'input', /depende de oportunidad/i, (n) => n.attrs.type === 'checkbox');
+
+    expect(oppUnset).not.toBeNull();
+    expect(isChecked(oppUnset?.control)).toBe(false);
+    expect(isChecked(oppFalse?.control)).toBe(false);
+    expect(isChecked(oppTrue?.control)).toBe(true);
+
+    const title = titleOf(oppTrue);
+    expect(title.length).toBeGreaterThan(25);
+    expect(title.toLowerCase()).not.toBe('depende de oportunidad');
+    expect(title).toMatch(/hueco|mentorizar|liderar|oportunidad/i);
+  });
+
+  it('cambiar el checkbox depende de oportunidad llama a _patchExpectation con { needsOpportunity: checked }', () => {
+    const ctx = makeRowCtx([{ levelId: 'l2', dimensionId: 'tech', text: 'Lidera un equipo', weight: 3 }]);
+    const patchSpy = vi.spyOn(ctx, '_patchExpectation');
+    const tree = parseLit(ctx._renderFwExpectationRow('l2', dimTech));
+    const opp = findLabeledControl(tree, 'input', /depende de oportunidad/i, (n) => n.attrs.type === 'checkbox');
+    const onChange = opp?.control.attrs['@change'];
+
+    expect(typeof onChange).toBe('function');
+
+    onChange({ target: { checked: true }, currentTarget: { checked: true } });
+    expect(patchSpy).toHaveBeenCalledWith('l2', 'tech', { needsOpportunity: true });
+    expect(ctx._framework.expectations[0]).toMatchObject({ text: 'Lidera un equipo', weight: 3, needsOpportunity: true });
+
+    onChange({ target: { checked: false }, currentTarget: { checked: false } });
+    expect(patchSpy).toHaveBeenCalledWith('l2', 'tech', { needsOpportunity: false });
+    expect(ctx._framework.expectations[0]).toMatchObject({ text: 'Lidera un equipo', weight: 3, needsOpportunity: false });
+  });
+
+  it('en readOnly ambos controles quedan disabled igual que el peso', () => {
+    const editableCtx = makeRowCtx([{ levelId: 'l2', dimensionId: 'tech', text: 'Diseña un servicio' }], { readOnly: false });
+    const editableTree = parseLit(editableCtx._renderFwExpectationRow('l2', dimTech));
+
+    const readOnlyCtx = makeRowCtx([{ levelId: 'l2', dimensionId: 'tech', text: 'Diseña un servicio' }], { readOnly: true });
+    const readOnlyTree = parseLit(readOnlyCtx._renderFwExpectationRow('l2', dimTech));
+
+    expect(isDisabled(findLabeledControl(editableTree, 'input', /\bPeso\b/i, (n) => n.attrs.type === 'number')?.control)).toBe(false);
+    expect(isDisabled(findLabeledControl(editableTree, 'select', /\bTipo\b/i)?.control)).toBe(false);
+    expect(isDisabled(findLabeledControl(editableTree, 'input', /depende de oportunidad/i, (n) => n.attrs.type === 'checkbox')?.control)).toBe(false);
+
+    expect(isDisabled(findLabeledControl(readOnlyTree, 'input', /\bPeso\b/i, (n) => n.attrs.type === 'number')?.control)).toBe(true);
+    expect(isDisabled(findLabeledControl(readOnlyTree, 'select', /\bTipo\b/i)?.control)).toBe(true);
+    expect(isDisabled(findLabeledControl(readOnlyTree, 'input', /depende de oportunidad/i, (n) => n.attrs.type === 'checkbox')?.control)).toBe(true);
   });
 });
