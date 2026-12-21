@@ -1,0 +1,25 @@
+{
+  "signers": [
+    {
+      "publicKey": "EgMc2b95g5nUh8e6LDCeLjv7G69cQaszUCIy+3aLpPQ=",
+      "label": "movil",
+      "enrolledAt": "2026-12-21T14:42:33.425Z",
+      "admission": {
+        "cid": "ce85b6c5f849cf96d2d01de2c4cdf2d5",
+        "nonce": "114d247c62dc8f69beca2f56e9995634",
+        "project": "manufosela/grebla",
+        "filesHash": "9b196b06b2afb7836698ac1e22c8701d4e47140f5836830458ce85d9af9a0ae1",
+        "v": 2,
+        "kjVersion": "5.58.0",
+        "issuedMs": 1797864136553,
+        "expiresMs": 1797864736553,
+        "signer": "EgMc2b95g5nUh8e6LDCeLjv7G69cQaszUCIy+3aLpPQ=",
+        "signature": "o/XzrTUTHg553zFxDmH4wDqY7hqfP3/terKYNdLi+ykcX5AhXToBmPrFqjgg6bDqAEYm8K7raTbvejai+uBzDw=="
+      }
+    }
+  ],
+  "recovery": {
+    "fingerprint": "ab2689f5c72939593229d095dbea6d8cff0abd2052b8a948378bfb13cbc26566",
+    "issuedAt": "2026-12-21T14:42:33.425Z"
+  }
+}
