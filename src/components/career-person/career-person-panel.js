@@ -156,6 +156,7 @@ export class CareerPersonPanel extends LitElement {
       last ? `Última valoración cerrada: ${last.pct} %.` : 'Todavía no se ha cerrado ninguna valoración.',
       progress.pendingSub === 3 ? 'Llega al 80 %; el .3 pide mantenerlo en otra valoración cerrada.' : '',
       progress.readyToPromote ? `Cumple todo ${progress.nextLevelCode}: toca plantear la subida.` : '',
+      this._sustainedPendingNote(progress.sustainedPending),
     ].filter(Boolean);
     const notesTpl = notes.map((n) => html`<p class="note">${n}</p>`);
     // Cierran quienes revisan: el cierre es la prueba del .3 sostenido.
@@ -174,6 +175,13 @@ export class CareerPersonPanel extends LitElement {
       ${notesTpl}
       ${this._renderNoOpportunity(progress, canClose)}
       ${closeBtn}`;
+  }
+
+  /** Aviso de las sostenidas aceptadas que aún no constan en dos cierres seguidos (HU-0033). */
+  _sustainedPendingNote(pendingIds) {
+    if (!pendingIds?.length) return '';
+    const names = pendingIds.map((id) => (this.framework?.dimensions ?? []).find((d) => d.id === id)?.name ?? id);
+    return `Las expectativas sostenidas cuentan cuando se mantienen en dos valoraciones cerradas seguidas: ${names.join(', ')}.`;
   }
 
   /** Casilla «Sin oportunidad por ahora» de cada expectativa pendiente que depende de oportunidad. */

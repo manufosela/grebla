@@ -11,6 +11,19 @@ import { expectationRows, STATUS_LABEL, rowActions } from '../../tools/career/do
 import { claimTimeline } from '../../tools/career/domain/evidence.js';
 import { timelineTemplate, timelineStyles } from './career-timeline.js';
 
+const PYRAMID_TEXT = 'Los niveles altos piden un hueco (alguien a quien mentorizar, un equipo que liderar). '
+  + 'Ese hueco aparece cuando el equipo crece o alguien sale o asciende; mientras no lo hay, la expectativa sigue contando como no cumplida.';
+
+/** Peso y marcas de una expectativa: el logro es lo normal y no se anota (HU-0033). */
+function rowMeta(row) {
+  return [
+    `peso ${row.weight}`,
+    row.core ? 'imprescindible' : null,
+    row.kind === 'sustained' ? 'sostenida' : null,
+    row.needsOpportunity ? 'depende de oportunidad' : null,
+  ].filter(Boolean).join(' · ');
+}
+
 export class CareerExpectations extends LitElement {
   static properties = {
     person: { attribute: false },
@@ -68,6 +81,7 @@ export class CareerExpectations extends LitElement {
       <p class="intro">Para avanzar a ${next.code} cuenta cada expectativa que se acepte como cumplida. La persona
         puede pedirlo con su evidencia («Marcar como cumplida») o quien revisa valorarla directamente con su motivo
         («Valorar si la cumple»). Cuenta cuando la aceptan quienes revisan (si son dos, los dos).</p>
+      ${rows.some((row) => row.needsOpportunity) ? html`<p class="intro">${PYRAMID_TEXT}</p>` : null}
       <ul>${rows.map((row) => this._row(row))}</ul>`;
   }
 
@@ -76,7 +90,7 @@ export class CareerExpectations extends LitElement {
       <li>
         <div class="head">
           <span class="dim">${row.dimension.name}
-            <span class="meta">peso ${row.weight}${row.core ? ' · imprescindible' : ''}</span></span>
+            <span class="meta">${rowMeta(row)}</span></span>
           <span class="chip ${row.status}">${STATUS_LABEL[row.status]}</span>
         </div>
         <details><summary>Qué se espera</summary><p>${row.text}</p></details>
