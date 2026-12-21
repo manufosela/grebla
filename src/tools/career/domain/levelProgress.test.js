@@ -216,3 +216,103 @@ describe('cómo se dice el sub-nivel', () => {
     expect(subLevelDetail(null)).toBeNull();
   });
 });
+
+describe('tipo de expectativa y dependencia de oportunidad (HU-0022)', () => {
+  const frameworkConTipoYOportunidad = {
+    ...framework,
+    expectations: [
+      { levelId: 'l2', dimensionId: 'tech', text: 'Diseña un servicio', weight: 3, core: true, kind: 'sustained', needsOpportunity: true },
+      { levelId: 'l2', dimensionId: 'product', text: 'Discute el alcance', weight: 2, kind: 'achievement', needsOpportunity: true },
+      { levelId: 'l2', dimensionId: 'execution', text: 'Entrega sin arrastrar', weight: 1, kind: 'sustained' },
+      { levelId: 'l2', dimensionId: 'culture', text: 'Acompaña a quien entra', weight: 4 },
+    ],
+  };
+
+  it('cada elemento de missing incluye kind, needsOpportunity y noOpportunity normalizados', () => {
+    const c = levelCompletion(frameworkConTipoYOportunidad, 'l2', {});
+    expect(c.missing).toEqual([
+      { id: 'tech', name: 'Técnica', text: 'Diseña un servicio', weight: 3, core: true, kind: 'sustained', needsOpportunity: true, noOpportunity: false },
+      { id: 'product', name: 'Producto', text: 'Discute el alcance', weight: 2, core: false, kind: 'achievement', needsOpportunity: true, noOpportunity: false },
+      { id: 'execution', name: 'Ejecución', text: 'Entrega sin arrastrar', weight: 1, core: false, kind: 'sustained', needsOpportunity: false, noOpportunity: false },
+      { id: 'culture', name: 'Cultura', text: 'Acompaña a quien entra', weight: 4, core: false, kind: 'achievement', needsOpportunity: false, noOpportunity: false },
+    ]);
+    expect(c.noOpportunityMissing).toEqual([]);
+  });
+
+  it('noOpportunity en missing y noOpportunityMissing solo aplican si la expectativa necesita oportunidad y está marcada', () => {
+    const c = levelCompletion(frameworkConTipoYOportunidad, 'l2', {}, {
+      tech: true,
+      product: false,
+      execution: true,
+      culture: true,
+    });
+    const byId = Object.fromEntries(c.missing.map((m) => [m.id, m]));
+    expect(byId.tech.noOpportunity).toBe(true);
+    expect(byId.product.noOpportunity).toBe(false);
+    expect(byId.execution.noOpportunity).toBe(false);
+    expect(byId.culture.noOpportunity).toBe(false);
+    expect(c.noOpportunityMissing).toEqual(['tech']);
+    // Sigue constando también como core pendiente.
+    expect(c.coreMissing).toEqual(['tech']);
+  });
+
+  it('una expectativa cumplida no entra en missing ni en noOpportunityMissing aunque esté marcada sin oportunidad', () => {
+    const c = levelCompletion(frameworkConTipoYOportunidad, 'l2', marcas('tech'), { tech: true, product: true });
+    expect(c.missing.map((m) => m.id)).toEqual(['product', 'execution', 'culture']);
+    expect(c.noOpportunityMissing).toEqual(['product']);
+  });
+
+  it('marcar sin oportunidad no cambia earned, total ni pct en levelCompletion', () => {
+    const sinMarca = levelCompletion(frameworkConTipoYOportunidad, 'l2', marcas('tech', 'culture'));
+    const conMarca = levelCompletion(frameworkConTipoYOportunidad, 'l2', marcas('tech', 'culture'), { product: true, execution: true });
+    expect([conMarca.earned, conMarca.total, conMarca.pct]).toEqual([sinMarca.earned, sinMarca.total, sinMarca.pct]);
+    expect([conMarca.earned, conMarca.total, conMarca.pct]).toEqual([7, 10, 70]);
+    expect(conMarca.noOpportunityMissing).toEqual(['product']);
+  });
+
+  it('levelProgressFor acepta noOpportunity, lo pasa a levelCompletion y expone noOpportunityMissing sin cambiar métricas ni readyToPromote', () => {
+    const cumplidas = marcas('tech', 'execution', 'culture');
+    const sinMarca = levelProgressFor({
+      person: persona,
+      framework: frameworkConTipoYOportunidad,
+      marks: cumplidas,
+      history: [{ pct: 80 }],
+    });
+    const conMarca = levelProgressFor({
+      person: persona,
+      framework: frameworkConTipoYOportunidad,
+      marks: cumplidas,
+      history: [{ pct: 80 }],
+      noOpportunity: { product: true },
+    });
+    expect(sinMarca.noOpportunityMissing).toEqual([]);
+    expect(conMarca.noOpportunityMissing).toEqual(['product']);
+    expect(conMarca.missing).toEqual([
+      { id: 'product', name: 'Producto', text: 'Discute el alcance', weight: 2, core: false, kind: 'achievement', needsOpportunity: true, noOpportunity: true },
+    ]);
+    expect([conMarca.earned, conMarca.total, conMarca.pct, conMarca.readyToPromote, conMarca.sub])
+      .toEqual([sinMarca.earned, sinMarca.total, sinMarca.pct, sinMarca.readyToPromote, sinMarca.sub]);
+    expect([conMarca.earned, conMarca.total, conMarca.pct, conMarca.readyToPromote]).toEqual([8, 10, 80, false]);
+  });
+
+  it('sin kind ni needsOpportunity en el framework, cae a achievement y false con noOpportunityMissing vacío', () => {
+    const c = levelCompletion(framework, 'l2', marcas('tech'), { product: true, execution: true, culture: true });
+    expect([c.earned, c.total, c.pct]).toEqual([3, 10, 30]);
+    expect(c.noOpportunityMissing).toEqual([]);
+    expect(c.missing.every((m) => m.kind === 'achievement' && m.needsOpportunity === false && m.noOpportunity === false)).toBe(true);
+
+    const p = levelProgressFor({ person: persona, framework, marks: marcas('tech'), noOpportunity: { product: true } });
+    expect([p.earned, p.total, p.pct, p.readyToPromote]).toEqual([3, 10, 30, false]);
+    expect(p.noOpportunityMissing).toEqual([]);
+  });
+
+  it('tolera noOpportunity null o undefined en levelCompletion y levelProgressFor', () => {
+    const c = levelCompletion(frameworkConTipoYOportunidad, 'l2', marcas('culture'), null);
+    expect(c.noOpportunityMissing).toEqual([]);
+    expect(c.missing.every((m) => m.noOpportunity === false)).toBe(true);
+
+    const p = levelProgressFor({ person: persona, framework: frameworkConTipoYOportunidad, marks: marcas('culture'), noOpportunity: null });
+    expect(p.noOpportunityMissing).toEqual([]);
+    expect(p.missing.every((m) => m.noOpportunity === false)).toBe(true);
+  });
+});

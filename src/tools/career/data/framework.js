@@ -35,8 +35,10 @@
  * @property {string} levelId       id del Level
  * @property {string} dimensionId   id de la dimensión
  * @property {string} text          expectativa esperada en esa celda (no vacía)
+ * @property {'achievement'|'sustained'} [kind]  tipo: logro (por defecto) o sostenida
+ * @property {boolean} [needsOpportunity]        depende de tener oportunidad de demostrarla
  *
- * @typedef {Object} Addendum       Foco de una dimensión dentro de una disciplina (sección 10)
+ * @typedef {Object} Addendum      Foco de una dimensión dentro de una disciplina (sección 10)
  * @property {string} disciplineId  id de la disciplina
  * @property {string} dimensionId   id de la dimensión
  * @property {string} text          matiz/foco de esa dimensión en la disciplina (no vacío)
@@ -170,7 +172,29 @@ function normalizeExpectation(item) {
     text: String(item?.text ?? '').trim(),
     weight: expectationWeight(item),
     core: item?.core === true,
+    kind: expectationKind(item),
+    needsOpportunity: needsOpportunity(item),
   };
+}
+
+/**
+ * Tipo de una expectativa: 'sustained' (se mantiene en el tiempo) o
+ * 'achievement' (un logro). Sin tipo, o con uno desconocido, es logro.
+ * @param {{ kind?: unknown }|null|undefined} expectation
+ * @returns {'achievement'|'sustained'}
+ */
+export function expectationKind(expectation) {
+  return expectation?.kind === 'sustained' ? 'sustained' : 'achievement';
+}
+
+/**
+ * ¿Depende de que la persona tenga oportunidad de demostrarla? Solo si está
+ * marcado a `true` de forma explícita.
+ * @param {{ needsOpportunity?: unknown }|null|undefined} expectation
+ * @returns {boolean}
+ */
+export function needsOpportunity(expectation) {
+  return expectation?.needsOpportunity === true;
 }
 
 /**
@@ -261,6 +285,8 @@ export function serializeFramework(fw) {
     text: String(e.text ?? '').trim(),
     weight: expectationWeight(e),
     core: e.core === true,
+    kind: expectationKind(e),
+    needsOpportunity: needsOpportunity(e),
   })).filter((e) => e.levelId && e.dimensionId && e.text);
   const addendums = (fw?.addendums ?? []).map((a) => ({
     disciplineId: String(a.disciplineId ?? '').trim(),
