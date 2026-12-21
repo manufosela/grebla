@@ -15,6 +15,24 @@ cuando se arregla algo.
 > posteriori habría dado una historia inventada. Para esas, el historial de git
 > y las PR son la fuente.
 
+## [1.271.0] - 2026-12-21
+
+### Añadido
+
+- Cada expectativa de carrera puede ser un **logro** (una vez conseguido, vale) o **sostenida**
+  (como mentorizar: hay que mantenerla), y puede **depender de oportunidad**. Se elige en el panel
+  de carrera, en la matriz de expectativas.
+- Una expectativa sostenida solo cuenta para proponer la subida cuando consta cumplida en **dos
+  valoraciones cerradas seguidas**.
+- Quien revisa a una persona puede marcar en Carrera › Seguimiento que una expectativa está
+  **«sin oportunidad por ahora»**. Sigue contando como no cumplida, pero se ve por qué. Si dos
+  managers marcan a la vez, no se pisan.
+- La persona ve en «Expectativas y objetivos» qué expectativas son sostenidas o dependen de
+  oportunidad, y el texto de la pirámide: los niveles altos piden un hueco, que aparece cuando el
+  equipo crece o alguien sale o asciende.
+- La franja de carrera del O2O señala lo que falta por falta de oportunidad y las sostenidas que
+  aún tienen que mantenerse en otra valoración.
+
 ## [1.270.0] - 2026-12-01
 
 ### Añadido
