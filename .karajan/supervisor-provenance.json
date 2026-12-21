@@ -1,33 +1,63 @@
 {
-  "kj_version": "5.6.0",
-  "generated_at": "2026-11-06T08:21:51.386Z",
+  "kj_version": "5.58.0",
+  "generated_at": "2026-12-21T14:18:43.500Z",
   "generation": {
     "profile": "standard",
-    "cmds": {},
-    "baseBranch": "main"
+    "cmds": {
+      "roots": [
+        {
+          "dir": ".",
+          "language": "typescript",
+          "test": "if ! command -v pnpm >/dev/null 2>&1; then echo 'kj harden: tests skipped: pnpm not found'; else pnpm test; fi"
+        },
+        {
+          "dir": "functions",
+          "language": "javascript"
+        }
+      ]
+    },
+    "baseBranch": "main",
+    "commitConvention": "conventional",
+    "bodySha256": {
+      "pre-commit": "ecedc8090364713a12485da1e0fdeec21114b30897938b797ee72480821eb6e4",
+      "prepare-commit-msg": "512e318ea978f08b0affcc141a852f995aadc86403983fc18e7cb82cabd8201b",
+      "commit-msg": "6cbc1665075cb9cba0f97ad5637bd472122b71e96fc0d95bad983aad2d8f6eea",
+      "pre-push": "97f4421e55abb6ede03f8fee7714fe36292a4c8752790745c27f06063e6b5a8d",
+      "post-merge": "505929256173f50ec6c73c32a95ddb29afb936889978b859371f4cc6de013f4d"
+    },
+    "previousTemplate": {
+      "pre-commit": "5.59.0"
+    }
   },
   "who": {
     "gh": "manufosela",
-    "git": "1101670+manufosela@users.noreply.github.com",
     "grade": "declarada"
   },
   "files": [
     {
-      "file": ".claude/settings.json",
-      "sha256": "327739a6b9816cb83d3097e41aa8acb28aa4f93237e2f5a0c9201737e7ec0971",
+      "file": ".claude/settings.local.json",
+      "sha256": "f945637d6ae95c7a0fdc6aa8ea0effee0676062f170f7b7f2abce7f8b8cb2541",
       "local": true
     },
     {
       "file": ".github/workflows/e2e.yml",
-      "sha256": "20153102664527d531b95a5e717eed6be4d7dd2ba4ba095e9db7c3b194371b1e"
+      "sha256": "b695ad7ff904eab9154c61cdc4ad7511ccc17bc6a6d1953b52213a018a472730"
     },
     {
       "file": ".github/workflows/kj-no-ai-attribution.yml",
-      "sha256": "e01c40dbd0f4a98432a205bacdd54711096572db31ccf28422ac167144121445"
+      "sha256": "3039d017f8be94fe3eb875cc0e0f1b26c5e9cb5d772eca376da277c0e90df6ba"
     },
     {
       "file": ".github/workflows/kj-quality.yml",
       "sha256": "c83e637fd96c80af2c08998ed5fff25c6a558ceabe2be8763a487af9b326867f"
+    },
+    {
+      "file": ".github/workflows/kj-secrets.yml",
+      "sha256": "17e54a5b2e35e7c89505d87dd33cded7b80bb4dac401fab408e4c30c156b05fb"
+    },
+    {
+      "file": ".github/workflows/kj-verdicts.yml",
+      "sha256": "f95b3993771f2cf6f36ff5e096c6e41e5e177f6f7d50e41ae7d32caf49bd8bdf"
     },
     {
       "file": ".github/workflows/no-ai-attribution.yml",
@@ -35,23 +65,23 @@
     },
     {
       "file": ".karajan/hooks/commit-msg",
-      "sha256": "780f60672b18fcfd7756c0ea86f66f46997999f11d61d78b18978b777b39d4c3"
+      "sha256": "e740e2d05d40fe5ae7a776c4ae94979f602dd091ac4b5fc29ec2f43d8d7365e5"
     },
     {
       "file": ".karajan/hooks/post-merge",
-      "sha256": "a069100da9cb037badd40289494c4e64de761208e3f0c8b4fe536e2d0a5bed50"
+      "sha256": "419b4def5af5aa82c392320d00f085ab3f0b92f2b31451671c7b204e57907d48"
     },
     {
       "file": ".karajan/hooks/pre-commit",
-      "sha256": "cd03a3e720c80b10ea66200bed2338026e60a2f2603f2d60c8ea4b527d7c43d0"
+      "sha256": "242c515bf1e461c286d869239758aa9d1899d091a0f463d6aaf3a682798ac9cb"
     },
     {
       "file": ".karajan/hooks/pre-push",
-      "sha256": "2ea25b2286af4b75843247d0fa8a24d48c1e1863c03a1e82f8c3d91361cbaa10"
+      "sha256": "437a479e31ca0d7dd61b6dd6f45deade05e593e647cfb6efe31049298c1de5dd"
     },
     {
       "file": ".karajan/hooks/prepare-commit-msg",
-      "sha256": "ba046aefffc8f36b4d6af733e8f7a273bdbfe938746dbda18014a3dfee74ff96"
+      "sha256": "6ecb44d2f0d9ac9d392aed85cc0bae5255d814058a241f1d576a0ce6107b6f06"
     },
     {
       "file": ".karajan/harness/posttooluse.mjs",
@@ -103,15 +133,15 @@
     }
   ],
   "signature": {
-    "cid": "1790fe6e3badc5a7e05494eb7f66fad1",
-    "nonce": "1b7014589dd2e4aa6c5ad08697a07dd3",
-    "project": "grebla-app",
-    "filesHash": "e85cb827b4ae638c8f308874d0afdaf2d97d87f59ad95c685284849f938f2526",
+    "cid": "5f3d7429c7b231cfaa44a316994cbab8",
+    "nonce": "0aadad961145041d25c48da228227187",
+    "project": "manufosela/grebla",
+    "filesHash": "d208327d825a8b6448696f9dc48dc8e058425e56bbbb585e49a67bcc712c9eb9",
     "v": 2,
-    "kjVersion": "5.6.0",
-    "issuedMs": 1793953301042,
-    "expiresMs": 1793953451042,
+    "kjVersion": "5.58.0",
+    "issuedMs": 1797862710631,
+    "expiresMs": 1797862860631,
     "signer": "EgMc2b95g5nUh8e6LDCeLjv7G69cQaszUCIy+3aLpPQ=",
-    "signature": "n+w9nJtCzRyx+A6aaTpqinnCbITtAL229Er+ZrdL0rQuAbUun0vsHHKhXnIND+gzpIrb/8eTG96N2iU7CDmMAw=="
+    "signature": "ZldGzNoCDffwWd4fp6CWAp7m1ApxBATu1Oc4u56rQ0UlxXhiS9twYVjRus8nQuZhY6kzSjqXWTXEyvxUvkuaCA=="
   }
 }
