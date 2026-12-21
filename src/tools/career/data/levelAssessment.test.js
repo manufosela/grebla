@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  normalizeLevelAssessment, markDimension, marksOf,
+  normalizeLevelAssessment, normalizeClosure, markDimension, marksOf,
   closeAssessment, closureHistory, lastClosure, assertAppendOnlyClosures,
 } from './levelAssessment.js';
 
@@ -71,7 +71,7 @@ describe('cierres', () => {
 
   it('cerrar añade una entrada con los pesos, el autor y la fecha', () => {
     const a = closeAssessment(base, completion, { by: autor, at: '2026-09-22T08:00:00Z' });
-    expect(a.closures).toEqual([{ at: '2026-09-22T08:00:00Z', earned: 8, total: 10, pct: 80, by: autor }]);
+    expect(a.closures).toEqual([{ at: '2026-09-22T08:00:00Z', earned: 8, total: 10, pct: 80, by: autor, sustainedMet: [] }]);
   });
 
   it('los cierres solo se AÑADEN: el anterior no se toca ni se reordena', () => {
@@ -104,5 +104,60 @@ describe('cierres', () => {
     expect(closureHistory(a).map((c) => c.pct)).toEqual([80, 30]);
     expect(lastClosure(a).pct).toBe(80);
     expect(lastClosure(base)).toBeNull();
+  });
+});
+
+describe('sustainedMet en cierres y normalizeClosure (HU-0024)', () => {
+  const base = normalizeLevelAssessment(null, 'l2');
+
+  it('normalizeClosure sanea sustainedMet a array de strings y usa [] por defecto', () => {
+    const sinCampo = normalizeClosure({ at: '2026-09-22T08:00:00Z', earned: 8, total: 10, pct: 80, by: autor });
+    expect(sinCampo.sustainedMet).toEqual([]);
+
+    for (const invalido of [null, undefined, 'tech', 42, {}]) {
+      const c = normalizeClosure({ at: '2026-09-22T08:00:00Z', earned: 8, total: 10, pct: 80, sustainedMet: invalido });
+      expect(c.sustainedMet).toEqual([]);
+    }
+
+    const sucio = normalizeClosure({
+      at: '2026-09-22T08:00:00Z', earned: 8, total: 10, pct: 80,
+      sustainedMet: ['tech', 123, null, '', '   ', undefined, 'tech', 'execution'],
+    });
+    expect(sucio.sustainedMet).toEqual(['tech', 'execution']);
+  });
+
+  it('normalizeLevelAssessment sanea sustainedMet en cierres antiguos y nuevos', () => {
+    const raw = {
+      levelId: 'l2',
+      closures: [
+        { at: '2026-09-01T10:00:00Z', earned: 5, total: 10, pct: 50 },
+        { at: '2026-09-22T10:00:00Z', earned: 8, total: 10, pct: 80, sustainedMet: ['tech', null, 'execution'] },
+      ],
+    };
+    const a = normalizeLevelAssessment(raw, 'l2');
+    expect(a.closures.map((c) => c.sustainedMet)).toEqual([[], ['tech', 'execution']]);
+  });
+
+  it('closeAssessment conserva sustainedMet, y si el cierre ya trae at y by los respeta sin meta', () => {
+    const conMeta = closeAssessment(
+      base,
+      { earned: 8, total: 10, pct: 80, sustainedMet: ['tech'] },
+      { by: autor, at: '2026-09-22T08:00:00Z' },
+    );
+    expect(conMeta.closures).toEqual([
+      { at: '2026-09-22T08:00:00Z', earned: 8, total: 10, pct: 80, by: autor, sustainedMet: ['tech'] },
+    ]);
+
+    const cierreListo = { at: '2026-10-01T08:00:00Z', earned: 10, total: 10, pct: 100, by: head, sustainedMet: ['tech', 'execution'] };
+    const sinMeta = closeAssessment(conMeta, cierreListo);
+    expect(sinMeta.closures.at(-1)).toEqual(cierreListo);
+  });
+
+  it('assertAppendOnlyClosures rechaza alterar sustainedMet de un cierre anterior', () => {
+    const uno = { at: '2026-09-01T08:00:00Z', earned: 8, total: 10, pct: 80, by: autor, sustainedMet: ['tech'] };
+    const dos = { at: '2026-09-22T08:00:00Z', earned: 10, total: 10, pct: 100, by: autor, sustainedMet: ['tech', 'execution'] };
+    expect(() => assertAppendOnlyClosures([uno], [uno, dos])).not.toThrow();
+    expect(() => assertAppendOnlyClosures([uno], [{ ...uno, sustainedMet: ['tech', 'execution'] }])).toThrow(/no se puede modificar/);
+    expect(() => assertAppendOnlyClosures([uno], [{ ...uno, sustainedMet: [] }])).toThrow(/no se puede modificar/);
   });
 });

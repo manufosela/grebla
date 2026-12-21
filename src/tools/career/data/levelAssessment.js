@@ -32,6 +32,7 @@
  * @property {number} total
  * @property {number} pct
  * @property {Author|null} by
+ * @property {string[]} sustainedMet  ids de las sostenidas cumplidas al cerrar
  *
  * @typedef {Object} LevelAssessment
  * @property {string} levelId                        nivel valorado (el objetivo)
@@ -53,7 +54,13 @@ function normalizeMark(raw) {
   };
 }
 
-function normalizeClosure(raw) {
+/** Ids saneados: solo strings no vacíos, sin repetir. */
+function normalizeIds(raw) {
+  if (!Array.isArray(raw)) return [];
+  return [...new Set(raw.filter((id) => typeof id === 'string' && id.trim() !== ''))];
+}
+
+export function normalizeClosure(raw) {
   if (!raw || typeof raw !== 'object') return null;
   const at = iso(raw.at);
   const { earned, total } = raw;
@@ -64,6 +71,7 @@ function normalizeClosure(raw) {
     total,
     pct: Number.isFinite(raw.pct) ? raw.pct : Math.round((earned * 100) / total),
     by: author(raw.by),
+    sustainedMet: normalizeIds(raw.sustainedMet),
   };
 }
 
@@ -134,7 +142,11 @@ export function marksOf(assessment) {
  * @returns {LevelAssessment}
  */
 export function closeAssessment(assessment, completion, meta = {}) {
-  const cierre = normalizeClosure({ ...completion, at: meta.at ?? new Date().toISOString(), by: meta.by });
+  const cierre = normalizeClosure({
+    ...completion,
+    at: meta.at ?? completion?.at ?? new Date().toISOString(),
+    by: meta.by ?? completion?.by,
+  });
   if (!cierre) return assessment;
   return { ...assessment, closures: [...assessment.closures, cierre] };
 }
@@ -161,7 +173,8 @@ export function lastClosure(assessment) {
  */
 function sameClosure(a, b) {
   return a.at === b.at && a.earned === b.earned && a.total === b.total && a.pct === b.pct
-    && (a.by?.uid ?? null) === (b.by?.uid ?? null) && (a.by?.name ?? null) === (b.by?.name ?? null);
+    && (a.by?.uid ?? null) === (b.by?.uid ?? null) && (a.by?.name ?? null) === (b.by?.name ?? null)
+    && JSON.stringify(a.sustainedMet ?? []) === JSON.stringify(b.sustainedMet ?? []);
 }
 
 /**

@@ -100,6 +100,54 @@ export function levelCompletion(framework, levelId, marks, noOpportunity = null)
   };
 }
 
+/**
+ * Ids de las expectativas SOSTENIDAS del nivel con texto que están cumplidas en
+ * `marks`, en el orden del framework (HU-0024).
+ * @param {CareerFramework|null|undefined} framework
+ * @param {string|null|undefined} levelId
+ * @param {Record<string, boolean>|null|undefined} marks
+ * @returns {string[]}
+ */
+function sustainedMetIds(framework, levelId, marks) {
+  const done = marks ?? {};
+  return (framework?.expectations ?? [])
+    .filter((e) => e.levelId === levelId && String(e.text ?? '').trim() !== '')
+    .filter((e) => expectationKind(e) === 'sustained' && done[e.dimensionId] === true)
+    .map((e) => e.dimensionId);
+}
+
+/**
+ * El cierre de una valoración: cumplimiento de este momento más las sostenidas
+ * cumplidas (`sustainedMet`), que son la prueba de los dos cierres seguidos.
+ * @param {CareerFramework|null|undefined} framework
+ * @param {string|null|undefined} levelId
+ * @param {Record<string, boolean>|null|undefined} marks
+ * @param {{ at?: string, by?: { uid: string, name: string }|null }} [meta]
+ * @returns {{ at: string, earned: number, total: number, pct: number, by: object|null, sustainedMet: string[] }|null}
+ */
+export function closureFor(framework, levelId, marks, { at, by } = {}) {
+  const completion = levelCompletion(framework, levelId, marks);
+  if (!completion) return null;
+  const { earned, total, pct } = completion;
+  return {
+    at: at ?? new Date().toISOString(),
+    earned,
+    total,
+    pct,
+    by: by ?? null,
+    sustainedMet: sustainedMetIds(framework, levelId, marks),
+  };
+}
+
+/**
+ * Sostenidas cumplidas ahora que NO constan en `sustainedMet` de los DOS últimos
+ * cierres (el histórico llega con el más reciente primero).
+ */
+function sustainedPendingIds(met, history) {
+  const lastTwo = (history ?? []).slice(0, 2);
+  return met.filter((id) => lastTwo.length < 2 || !lastTwo.every((c) => (c?.sustainedMet ?? []).includes(id)));
+}
+
 /** ¿Hay cumplimiento medible en esta entrada (la actual o una del histórico)? */
 function reachable(entry) {
   if (!entry) return false;
@@ -164,6 +212,7 @@ export function levelProgressFor({ person, framework, marks = null, history = nu
   const completion = levelCompletion(framework, next.id, marks, noOpportunity);
   if (!completion) return null;
   const { sub, sustained, pendingSub } = subLevelFromCompletion(completion, history);
+  const sustainedPending = sustainedPendingIds(sustainedMetIds(framework, next.id, marks), history);
   return {
     levelId: current.id,
     levelCode: current.code ?? null,
@@ -182,7 +231,10 @@ export function levelProgressFor({ person, framework, marks = null, history = nu
     // El 100 % propone la subida sin esperar a la segunda valoración: la racha
     // es lo que separa el .2 del .3, no lo que abre la puerta del nivel. Y el
     // 100 % es cumplirlo TODO, no un 99,5 % que se muestra redondeado.
-    readyToPromote: completion.earned === completion.total && completion.coreMissing.length === 0,
+    sustainedPending,
+    // Las expectativas sostenidas exigen además dos cierres seguidos (HU-0024).
+    readyToPromote: completion.earned === completion.total && completion.coreMissing.length === 0
+      && sustainedPending.length === 0,
   };
 }
 

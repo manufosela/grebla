@@ -50,6 +50,37 @@ describe('<career-person-panel>', () => {
     expect([levelId, saved.closures.length, saved.closures[0].pct]).toEqual(['l2', 1, 75]);
   });
 
+  it('cerrar valoración guarda en sustainedMet solo las expectativas sostenidas aceptadas (HU-0024)', async () => {
+    const fw = {
+      dimensions: [
+        { id: 'tech', name: 'Técnica', order: 1 },
+        { id: 'prod', name: 'Producto', order: 2 },
+        { id: 'exec', name: 'Ejecución', order: 3 },
+      ],
+      expectations: [
+        { levelId: 'l2', dimensionId: 'tech', text: 'a', weight: 3, kind: 'sustained' },
+        { levelId: 'l2', dimensionId: 'prod', text: 'b', weight: 2, kind: 'achievement' },
+        { levelId: 'l2', dimensionId: 'exec', text: 'c', weight: 1, kind: 'sustained' },
+      ],
+    };
+    const techAccepted = { levelId: 'l2', dimensionId: 'tech', status: 'claimed', reviews: { first: { decision: 'accept' } } };
+    const prodAccepted = { levelId: 'l2', dimensionId: 'prod', status: 'claimed', reviews: { first: { decision: 'accept' } } };
+    const execPending = { levelId: 'l2', dimensionId: 'exec', status: 'claimed', reviews: {} };
+    const c = ctx({
+      framework: fw,
+      _next: { id: 'l2' },
+      _assessment: { levelId: 'l2', byDimension: {}, closures: [] },
+      _claims: [techAccepted, prodAccepted, execPending],
+      person: { id: 'dev', careerReviewers: { firstUid: 'u-em', secondUid: null } },
+    });
+    await CareerPersonPanel.prototype._closeAssessment.call(c);
+    const [, levelId, saved] = assess.saveLevelAssessment.mock.calls[0];
+    expect(levelId).toBe('l2');
+    expect(saved.closures).toHaveLength(1);
+    expect(saved.closures[0].sustainedMet).toEqual(['tech']);
+    expect([saved.closures[0].earned, saved.closures[0].total]).toEqual([5, 6]);
+  });
+
   it('marcar como revisor guarda la marca directa, no una revisión (RMR-TSK-0705)', async () => {
     const c = ctx({ _dialog: 'review' });
     await _onReviewSubmit.call(c, { detail: {
