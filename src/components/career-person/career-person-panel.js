@@ -17,7 +17,7 @@ import { getLevelAssessment, saveLevelAssessment } from '../../lib/careerAssessm
 import { listEvidence, addEvidence } from '../../lib/careerEvidence.js';
 import { listObjectives, addObjective, closeObjectiveFor, updateObjectiveFor } from '../../lib/careerObjectives.js';
 import { nextLevelFor } from '../../tools/career/domain/subLevel.js';
-import { levelProgressFor, levelCompletion, subLevelFromProgress } from '../../tools/career/domain/levelProgress.js';
+import { levelProgressFor, closureFor, subLevelFromProgress } from '../../tools/career/domain/levelProgress.js';
 import { marksFromClaims } from '../../tools/career/domain/claims.js';
 import { closureHistory, lastClosure, closeAssessment } from '../../tools/career/data/levelAssessment.js';
 
@@ -168,9 +168,10 @@ export class CareerPersonPanel extends LitElement {
   async _closeAssessment() {
     const next = this._next;
     const marks = marksFromClaims(this._claims, next.id, this.person?.careerReviewers ?? {});
-    const closed = closeAssessment(this._assessment, levelCompletion(this.framework, next.id, marks), {
-      by: author(), at: new Date().toISOString(),
-    });
+    const closed = closeAssessment(
+      this._assessment,
+      closureFor(this.framework, next.id, marks, { by: author(), at: new Date().toISOString() }),
+    );
     await this._save(() => saveLevelAssessment(this.person.id, next.id, closed, author()));
   }
 

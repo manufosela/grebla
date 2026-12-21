@@ -44,7 +44,7 @@ import {
 } from '../../tools/career/data/framework.js';
 import { getLevelAssessment, saveLevelAssessment, listLevelAssessments, getPersonSubLevel } from '../../lib/careerAssessment.js';
 import { normalizeLevelAssessment, markDimension, marksOf, closeAssessment, closureHistory, lastClosure } from '../../tools/career/data/levelAssessment.js';
-import { levelProgressFor, levelCompletion, subLevelCalcText } from '../../tools/career/domain/levelProgress.js';
+import { levelProgressFor, levelCompletion, closureFor, subLevelCalcText } from '../../tools/career/domain/levelProgress.js';
 import { nextLevelFor } from '../../tools/career/domain/subLevel.js';
 import { atTopOfLadder } from '../../tools/career/domain/ladderTop.js';
 import { expectationWeight } from '../../tools/career/data/framework.js';
@@ -864,7 +864,10 @@ export class TeamPersonDetail extends LitElement {
     this._progressSaving = true;
     try {
       const aGuardar = cerrar
-        ? closeAssessment(this._progressDraft, this._progressCompletion, { by: currentAuthor(), at: new Date().toISOString() })
+        ? closeAssessment(
+          this._progressDraft,
+          closureFor(this.framework, next.id, marksOf(this._progressDraft), { by: currentAuthor(), at: new Date().toISOString() }),
+        )
         : this._progressDraft;
       await saveLevelAssessment(this.person.id, next.id, aGuardar, currentAuthor());
       this._nextAssessment = aGuardar;
