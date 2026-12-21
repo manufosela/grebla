@@ -109,10 +109,12 @@ describe('contra los workflows REALES de este repo', () => {
     .filter((f) => f.endsWith('.yml'))
     .map((f) => wf(f, readFileSync(join(dir, f), 'utf8')));
 
-  it('reconoce los cuatro checks que de verdad salen en cada PR', () => {
-    // Son los que se vieron en la PR #929: scan, e2e, check, quality (más
-    // GitGuardian, que es externo y no vive en estos ficheros).
-    expect(expectedChecks(files)).toEqual(['check', 'e2e', 'quality', 'scan']);
+  it('reconoce los cinco checks que de verdad salen en cada PR', () => {
+    // Los cuatro de siempre (check, e2e, quality, scan; GitGuardian es externo y
+    // no vive en estos ficheros) más `verdicts`, de kj-verdicts.yml, que dispara
+    // en pull_request. kj-secrets.yml NO entra: su evento es pull_request_target,
+    // que no es pull_request, así que no se espera su job `secrets` en una PR.
+    expect(expectedChecks(files)).toEqual(['check', 'e2e', 'quality', 'scan', 'verdicts']);
   });
 
   it('y ninguno se queda a cero: un parser que no encuentra nada no protege', () => {
