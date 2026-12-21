@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import {
   normalizeLevelAssessment, normalizeClosure, markDimension, marksOf,
   closeAssessment, closureHistory, lastClosure, assertAppendOnlyClosures,
+  setNoOpportunity, mergeNoOpportunity,
 } from './levelAssessment.js';
 
 /**
@@ -14,7 +15,9 @@ const head = { uid: 'u-head', name: 'Hache' };
 
 describe('normalizeLevelAssessment', () => {
   it('sin documento devuelve una valoración vacía de ese nivel', () => {
-    expect(normalizeLevelAssessment(null, 'l2')).toEqual({ levelId: 'l2', byDimension: {}, closures: [] });
+    expect(normalizeLevelAssessment(null, 'l2')).toEqual({
+      levelId: 'l2', byDimension: {}, closures: [], noOpportunity: {},
+    });
   });
 
   it('descarta marcas que no son objetos y cierres sin fecha o sin pesos', () => {
@@ -159,5 +162,97 @@ describe('sustainedMet en cierres y normalizeClosure (HU-0024)', () => {
     expect(() => assertAppendOnlyClosures([uno], [uno, dos])).not.toThrow();
     expect(() => assertAppendOnlyClosures([uno], [{ ...uno, sustainedMet: ['tech', 'execution'] }])).toThrow(/no se puede modificar/);
     expect(() => assertAppendOnlyClosures([uno], [{ ...uno, sustainedMet: [] }])).toThrow(/no se puede modificar/);
+  });
+});
+
+describe('noOpportunity y setNoOpportunity (HU-0030)', () => {
+  const base = normalizeLevelAssessment(null, 'l2');
+
+  it('normalizeLevelAssessment sanea noOpportunity a mapa dimension -> { by, at }', () => {
+    for (const invalido of [null, undefined, 'tech', 42, ['tech']]) {
+      expect(normalizeLevelAssessment({ levelId: 'l2', noOpportunity: invalido }, 'l2').noOpportunity).toEqual({});
+    }
+    const sucio = normalizeLevelAssessment({
+      levelId: 'l2',
+      noOpportunity: {
+        tech: { by: { uid: 'u-em', name: ' Eva EM ' }, at: '2026-10-01T08:00:00Z', extra: 'ignorar' },
+        product: { by: { name: 'sin uid' }, at: '   ' },
+        execution: {},
+        rotoStr: 'sí', rotoNull: null, rotoBool: false, rotoNum: 123,
+        '': { by: autor, at: '2026-10-01T08:00:00Z' },
+        '   ': { by: autor, at: '2026-10-01T08:00:00Z' },
+      },
+    }, 'l2');
+    expect(sucio.noOpportunity).toEqual({
+      tech: { by: { uid: 'u-em', name: 'Eva EM' }, at: '2026-10-01T08:00:00Z' },
+      product: { by: null, at: null },
+      execution: { by: null, at: null },
+    });
+  });
+
+  it('setNoOpportunity marca, actualiza y desmarca de forma inmutable y sanea la entrada', () => {
+    const uno = setNoOpportunity(base, 'tech', true, { by: { uid: 'u-em', name: ' Eva EM ' }, at: '2026-10-01T08:00:00Z' });
+    expect(uno.noOpportunity).toEqual({ tech: { by: autor, at: '2026-10-01T08:00:00Z' } });
+    expect(uno).not.toBe(base);
+    expect(base.noOpportunity).toEqual({});
+
+    const dos = setNoOpportunity(uno, 'product', true, { by: autor, at: '2026-10-01T09:00:00Z' });
+    const editada = setNoOpportunity(dos, 'tech', true, { by: head, at: '2026-10-02T10:00:00Z' });
+    expect(editada.noOpportunity).toEqual({
+      tech: { by: head, at: '2026-10-02T10:00:00Z' },
+      product: { by: autor, at: '2026-10-01T09:00:00Z' },
+    });
+    expect(dos.noOpportunity.tech).toEqual({ by: autor, at: '2026-10-01T08:00:00Z' });
+
+    const desmarcada = setNoOpportunity(editada, 'tech', false);
+    expect('tech' in desmarcada.noOpportunity).toBe(false);
+    expect(desmarcada.noOpportunity).toEqual({ product: { by: autor, at: '2026-10-01T09:00:00Z' } });
+    expect(editada.noOpportunity.tech).toEqual({ by: head, at: '2026-10-02T10:00:00Z' });
+    expect(setNoOpportunity(desmarcada, 'product', false, { by: head, at: '2026-10-03T08:00:00Z' }).noOpportunity).toEqual({});
+  });
+
+  it('setNoOpportunity ignora dimensiones vacías o nulas y tolera desmarcar una ausente', () => {
+    expect(setNoOpportunity(base, '', true, { by: autor, at: '2026-10-01T08:00:00Z' })).toBe(base);
+    expect(setNoOpportunity(base, null, true, { by: autor, at: '2026-10-01T08:00:00Z' })).toBe(base);
+    expect(setNoOpportunity(base, 'tech', false).noOpportunity).toEqual({});
+  });
+});
+
+describe('mergeNoOpportunity (HU-0030)', () => {
+  const emAt1 = { by: autor, at: '2026-10-01T08:00:00Z' };
+  const emAt2 = { by: autor, at: '2026-10-02T08:00:00Z' };
+  const headAt1 = { by: head, at: '2026-10-01T09:00:00Z' };
+  const headAt2 = { by: head, at: '2026-10-02T09:00:00Z' };
+  const cloneEm1 = () => ({ by: { ...autor }, at: emAt1.at });
+
+  it('aplica adiciones, cambios y borrados del llamante incluso sobre cambios del servidor', () => {
+    expect(mergeNoOpportunity({ tech: headAt1 }, {}, { product: emAt1 })).toEqual({ tech: headAt1, product: emAt1 });
+    expect(mergeNoOpportunity({ tech: headAt1 }, {}, { tech: emAt2 })).toEqual({ tech: emAt2 });
+    expect(mergeNoOpportunity({ tech: headAt1 }, { tech: emAt1 }, { tech: emAt2 })).toEqual({ tech: emAt2 });
+    const removed = mergeNoOpportunity({ tech: headAt2, product: emAt1 }, { tech: emAt1, product: emAt1 }, { product: cloneEm1() });
+    expect('tech' in removed).toBe(false);
+    expect(removed).toEqual({ product: emAt1 });
+  });
+
+  it('conserva cambios, adiciones y borrados del servidor en lo no tocado (por valor) sin mutar entradas', () => {
+    const server = { keepSame: emAt1, serverEdit: headAt2, nullMeta: headAt1, callerDel: emAt1, callerEdit: emAt1, serverAdd: headAt1 };
+    const base = { keepSame: emAt1, serverDel: emAt1, serverEdit: emAt1, nullMeta: { by: null, at: null }, callerDel: emAt1, callerEdit: emAt1 };
+    const next = { keepSame: cloneEm1(), serverDel: cloneEm1(), serverEdit: cloneEm1(), nullMeta: { by: null, at: null }, callerEdit: emAt2, callerAdd: emAt2 };
+    const snap = structuredClone({ server, base, next });
+
+    const merged = mergeNoOpportunity(server, base, next);
+
+    expect(merged).toEqual({
+      keepSame: emAt1, serverEdit: headAt2, nullMeta: headAt1,
+      callerEdit: emAt2, serverAdd: headAt1, callerAdd: emAt2,
+    });
+    expect('serverDel' in merged).toBe(false);
+    expect({ server, base, next }).toEqual(snap);
+  });
+
+  it('tolera entradas null o undefined en server, base o next', () => {
+    expect(mergeNoOpportunity(null, null, { tech: emAt1 })).toEqual({ tech: emAt1 });
+    expect(mergeNoOpportunity({ tech: headAt1 }, undefined, undefined)).toEqual({ tech: headAt1 });
+    expect(mergeNoOpportunity(undefined, { tech: emAt1 }, null)).toEqual({});
   });
 });
