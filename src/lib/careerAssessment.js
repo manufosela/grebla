@@ -10,10 +10,13 @@
  *
  * @typedef {import('../tools/career/data/assessment.js').CareerAssessment} CareerAssessment
  * @typedef {import('../tools/career/data/assessment.js').DimensionMark} DimensionMark
+ * @typedef {Record<string, import('../tools/career/data/levelAssessment.js').NoOpportunityMark>} NoOpportunityMap
  */
 import { doc, getDoc, getDocs, collection, setDoc, serverTimestamp, runTransaction } from 'firebase/firestore';
 import { db } from './firebase.js';
-import { normalizeLevelAssessment, assertAppendOnlyClosures, closureHistory } from '../tools/career/data/levelAssessment.js';
+import {
+  normalizeLevelAssessment, assertAppendOnlyClosures, closureHistory, noOpportunityFlags, mergeNoOpportunity,
+} from '../tools/career/data/levelAssessment.js';
 import { levelProgressFor, subLevelFromProgress } from '../tools/career/domain/levelProgress.js';
 import { nextLevelFor } from '../tools/career/domain/subLevel.js';
 import { marksFromClaims } from '../tools/career/domain/claims.js';
@@ -134,20 +137,42 @@ export async function getPersonLevelProgress(person, framework) {
     framework,
     marks: marksFromClaims(claims, next.id, person.careerReviewers ?? {}),
     history: closureHistory(assessment),
+    noOpportunity: noOpportunityFlags(assessment),
   });
+}
+
+/**
+ * El `noOpportunity` que se escribe (reglas en `saveLevelAssessment`): sin `base`
+ * o sin el campo en la valoración (`next` undefined), el del servidor tal cual.
+ * @param {NoOpportunityMap} server @param {NoOpportunityMap|undefined} next
+ * @param {{ noOpportunity: NoOpportunityMap }|null} base
+ * @returns {NoOpportunityMap}
+ */
+function noOpportunityToWrite(server, next, base) {
+  if (!base || next === undefined) return server;
+  return mergeNoOpportunity(server, base.noOpportunity, next);
 }
 
 /**
  * Guarda la valoración de un nivel entera (marcas y cierres). Se escribe el
  * documento completo a propósito: los cierres se añaden en el dominio, que es
  * donde está la garantía de que solo crecen.
+ *
+ * `noOpportunity` se resuelve en la transacción contra el servidor y SOLO lo
+ * cambia quien pasa `options.base` (lo que leyó el llamante): fusión a tres
+ * bandas, así dos líderes que marcan a la vez no se pisan. Sin `base`, o si la
+ * valoración no trae el campo, se conserva el del servidor tal cual: sin saber de
+ * qué partió, borraría las marcas que otro líder puso mientras tanto.
  * @param {string} personId @param {string} levelId
  * @param {import('../tools/career/data/levelAssessment.js').LevelAssessment} assessment
  * @param {{ uid: string, name: string }|null|undefined} author
+ * @param {{ base?: import('../tools/career/data/levelAssessment.js').LevelAssessment }} [options]
  */
-export async function saveLevelAssessment(personId, levelId, assessment, author) {
+export async function saveLevelAssessment(personId, levelId, assessment, author, options = {}) {
   if (!personId || !levelId) throw new Error('saveLevelAssessment requiere persona y nivel');
   const limpia = normalizeLevelAssessment(assessment, levelId);
+  const callerFlags = assessment?.noOpportunity === undefined ? undefined : limpia.noOpportunity;
+  const base = options?.base ? normalizeLevelAssessment(options.base, levelId) : null;
   const ref = levelAssessmentDoc(personId, levelId);
   // En transacción y contra lo que hay AHORA en el servidor: los cierres son la
   // prueba de la racha, así que una escritura que los recorte se rechaza aquí
@@ -160,6 +185,7 @@ export async function saveLevelAssessment(personId, levelId, assessment, author)
       levelId,
       byDimension: limpia.byDimension,
       closures: limpia.closures,
+      noOpportunity: noOpportunityToWrite(previa.noOpportunity, callerFlags, base),
       updatedAt: serverTimestamp(),
       updatedBy: author ?? null,
     });

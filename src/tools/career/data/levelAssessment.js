@@ -38,6 +38,11 @@
  * @property {string} levelId                        nivel valorado (el objetivo)
  * @property {Record<string, LevelMark>} byDimension
  * @property {Closure[]} closures                    del más antiguo al más reciente
+ * @property {Record<string, NoOpportunityMark>} noOpportunity  dimensiones marcadas «sin oportunidad»
+ *
+ * @typedef {Object} NoOpportunityMark
+ * @property {Author|null} by
+ * @property {string|null} at   ISO
  */
 
 const author = (raw) => (raw && typeof raw.uid === 'string' ? { uid: raw.uid, name: String(raw.name ?? '').trim() } : null);
@@ -52,6 +57,27 @@ function normalizeMark(raw) {
     by: author(raw.by),
     at: iso(raw.at),
   };
+}
+
+/** Una marca «sin oportunidad» saneada: solo quién y cuándo; lo demás se descarta. */
+function normalizeNoOpportunityMark(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  return { by: author(raw.by), at: iso(raw.at) };
+}
+
+/**
+ * Mapa dimensión → { by, at } saneado: claves no vacías y valores objeto.
+ * @param {unknown} raw
+ * @returns {Record<string, NoOpportunityMark>}
+ */
+export function normalizeNoOpportunity(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const limpio = {};
+  for (const [id, mark] of Object.entries(raw)) {
+    const marca = id.trim() === '' ? null : normalizeNoOpportunityMark(mark);
+    if (marca) limpio[id] = marca;
+  }
+  return limpio;
 }
 
 /** Ids saneados: solo strings no vacíos, sin repetir. */
@@ -98,7 +124,58 @@ export function normalizeLevelAssessment(raw, levelId) {
     levelId: levelId ?? (typeof data.levelId === 'string' ? data.levelId : null),
     byDimension,
     closures: (Array.isArray(data.closures) ? data.closures : []).map(normalizeClosure).filter(Boolean),
+    noOpportunity: normalizeNoOpportunity(data.noOpportunity),
   };
+}
+
+/**
+ * Marca (`on = true`) o desmarca una dimensión como «sin oportunidad».
+ * Inmutable: devuelve una valoración nueva. No cambia el cálculo del avance.
+ * @param {LevelAssessment} assessment @param {string} dimensionId @param {boolean} on
+ * @param {{ by?: Author|null, at?: string|null }} [meta]
+ * @returns {LevelAssessment}
+ */
+export function setNoOpportunity(assessment, dimensionId, on, meta = {}) {
+  if (!dimensionId) return assessment;
+  const resto = { ...assessment.noOpportunity };
+  delete resto[dimensionId];
+  const noOpportunity = on ? { ...resto, [dimensionId]: { by: author(meta?.by), at: iso(meta?.at) } } : resto;
+  return { ...assessment, noOpportunity };
+}
+
+/**
+ * Las dimensiones marcadas «sin oportunidad» en el formato que espera
+ * `levelProgressFor`: id → true.
+ * @param {LevelAssessment|null|undefined} assessment
+ * @returns {Record<string, true>}
+ */
+export function noOpportunityFlags(assessment) {
+  return Object.fromEntries(Object.keys(assessment?.noOpportunity ?? {}).map((id) => [id, true]));
+}
+
+const sameNoOpportunityMark = (a, b) => JSON.stringify(normalizeNoOpportunityMark(a)) === JSON.stringify(normalizeNoOpportunityMark(b));
+
+/**
+ * Fusión a tres bandas del mapa «sin oportunidad»: lo que el llamante añade o
+ * cambia respecto a `base` se escribe, lo que quita se borra y lo que no toca
+ * conserva el valor del servidor. Compara por valor y no muta las entradas.
+ * @param {Record<string, NoOpportunityMark>|null|undefined} server  lo que hay ahora
+ * @param {Record<string, NoOpportunityMark>|null|undefined} base    lo que leyó el llamante
+ * @param {Record<string, NoOpportunityMark>|null|undefined} next    lo que quiere guardar
+ * @returns {Record<string, NoOpportunityMark>}
+ */
+export function mergeNoOpportunity(server, base, next) {
+  const antes = base ?? {};
+  const ahora = next ?? {};
+  const merged = structuredClone(server ?? {});
+  for (const id of new Set([...Object.keys(antes), ...Object.keys(ahora)])) {
+    const enBase = Object.hasOwn(antes, id);
+    const enNext = Object.hasOwn(ahora, id);
+    if (enBase && enNext && sameNoOpportunityMark(antes[id], ahora[id])) continue;
+    if (enNext) merged[id] = structuredClone(ahora[id]);
+    else delete merged[id];
+  }
+  return merged;
 }
 
 /**
